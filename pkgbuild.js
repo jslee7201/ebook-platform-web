@@ -39,7 +39,9 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
       const figHtml = f => {
         const p = figParts(f.no), label = (lang === 'en' ? 'Figure ' : '그림 ') + p.n;
         if (f.box_text) {   // 문서형 그림 → 상자
-          const paras = f.box_text.split('\n').filter(Boolean).map(t => `<p>${esc(t)}</p>`).join('');
+          // 원문의 강제 줄바꿈 정리: 소문자로 시작하는 줄은 앞 줄에 이어 붙임
+          const lines = []; for (const t of f.box_text.split('\n').filter(Boolean)) { if (lines.length && /^[a-z(]/.test(t)) lines[lines.length - 1] += ' ' + t; else lines.push(t); }
+          const paras = lines.map(t => `<p>${esc(t)}</p>`).join('');
           return { tag: 'aside', html: `<aside class="box textfig" role="note" id="fig-${esc(f.no)}"><div class="bxt"><small>${esc(label)}</small>${esc(f.caption || '')}</div>${paras}</aside>`, fig: null };
         }
         const files = f.source_files || []; if (!files.length) return null;
@@ -87,6 +89,6 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
       chapters: outCh, figure_files: files, built_from: 'site:structured_blocks', built_at: new Date().toISOString()
     };
   }
-  const api = { build, figParts, version: '1.0' };
+  const api = { build, figParts, version: '1.1' };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PkgBuild = api;
 })(typeof window !== 'undefined' ? window : globalThis);
