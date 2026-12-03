@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>영상 QR</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@700&display=swap">
+<link rel="stylesheet" href="app.css?v=7">
+<style>
+.vids{display:grid;gap:12px}
+.vid{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--surface)}
+.vid img{width:120px;height:120px;border-radius:6px;background:#fff}
+.vid .f{display:grid;grid-template-columns:7em minmax(0,1fr);gap:6px 10px;align-items:center}
+.vid .f label{font-size:13px;color:var(--muted)}
+.vid textarea{min-height:56px}
+@media (max-width:560px){.vid{grid-template-columns:minmax(0,1fr)}.vid .f{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head><body>
+<header class="top"><a class="brand" href="index.html">e-book 제작 플랫폼</a><nav aria-label="제작 단계"></nav><span class="sp"></span><span id="who"></span><button id="logout" class="btn ghost">로그아웃</button></header>
+<main>
+  <div>
+    <h1>영상 QR</h1>
+    <p class="muted" style="margin:0">책 본문에는 영상 대신 <b>QR 코드와 영상 설명</b>이 들어갑니다. QR은 이 사이트의 고정 주소(<code>v.html?c=코드</code>)를 가리키고, 여기서 실제 영상 주소를 연결합니다. 그래서 영상을 어디에 올리든(유튜브 비공개, 회사 서버 등) <b>이미 인쇄된 QR은 그대로</b> 쓸 수 있습니다. 연결 전에 QR을 찍으면 '준비 중' 화면이 나옵니다.</p>
+  </div>
+  <div class="row" role="tablist" id="books" aria-label="책 선택"></div>
+  <div id="sum" class="row"></div>
+  <div id="list" class="vids"></div>
+  <div id="msg" class="msg" hidden></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+<script src="config.js?v=2"></script>
+<script src="nav.js?v=2"></script>
+<script>
+const $ = id => document.getElementById(id);
+const SITE = 'https://jslee7201.github.io/ebook-platform-web/';
+let books = [], cur = null, vids = [];
+const mmss = s => s == null ? '-' : `${Math.floor(s / 60)}분 ${String(s % 60).padStart(2, '0')}초`;
+async function loadBooks() {
+  const { data } = await sb.from('books').select('id,title').order('created_at', { ascending: false });
+  const { data: v } = await sb.from('videos').select('book_id'); const has = new Set((v || []).map(x => x.book_id));
+  books = (data || []).filter(b => has.has(b.id)); if (!cur) cur = books[0]?.id;
+  $('books').innerHTML = books.map(b => `<button role="tab" class="btn ${b.id === cur ? '' : 'ghost'}" aria-selected="${b.id === cur}" data-book="${b.id}">${esc(b.title)}</button>`).join('') || '<p class="note">영상이 등록된 책이 없습니다.</p>';
+}
+async function load() {
+  const { data } = await sb.from('videos').select('*').eq('book_id', cur).order('code'); vids = data || [];
+  const c = s => vids.filter(v => v.status === s).length;
+  $('sum').innerHTML = `<span class="pill ${c('연결됨') === vids.length ? 'ok' : 'warn'}">연결됨 ${c('연결됨')} / ${vids.length}</span><span class="pill">설명 저자 확인 ${vids.filter(v => v.desc_status === '저자 확인').length} / ${vids.length}</span>`;
+  $('list').innerHTML = vids.map(v => `<article class="vid" data-id="${v.id}">
+    <div><img src="qr/${esc(v.code)}.png" alt="${esc(v.code)} QR 코드" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'note',textContent:'QR 이미지 없음'}))"><div class="note" style="text-align:center">${esc(v.code)}</div></div>
+    <div style="display:grid;gap:8px">
+      <div class="row"><b>${esc(v.section || '')} · ${esc(v.label)}</b><span class="pill ${v.status === '연결됨' ? 'ok' : 'warn'}">${esc(v.status)}</span><span class="pill ${v.desc_status === '저자 확인' ? 'ok' : ''}">설명 ${esc(v.desc_status)}</span><span class="note">${mmss(v.duration_sec)}</span></div>
+      <div class="f">
+        <label>제목(본문)</label><input data-k="title" value="${esc(v.title)}">
+        <label>설명(본문)</label><textarea data-k="description">${esc(v.description || '')}</textarea>
+        <label>설명 상태</label><select data-k="desc_status"><option ${v.desc_status === '초안' ? 'selected' : ''}>초안</option><option ${v.desc_status === '저자 확인' ? 'selected' : ''}>저자 확인</option></select>
+        <label>영상 주소</label><input data-k="target_url" value="${esc(v.target_url || '')}" placeholder="https://… (호스팅 후 입력)">
+        <label>상태</label><select data-k="status">${['호스팅 전', '연결됨', '중지'].map(s => `<option ${v.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+        <label>QR 주소</label><span class="note" style="overflow-wrap:anywhere">${SITE}v.html?c=${esc(v.code)} <a href="v.html?c=${esc(v.code)}" target="_blank" rel="noopener">열어 보기</a></span>
+        <label>원본 파일</label><span class="note" style="overflow-wrap:anywhere">${esc(v.source_file || '')}</span>
+      </div>
+      <div class="row" style="justify-content:flex-end"><button class="btn" data-save="${v.id}">저장</button></div>
+    </div></article>`).join('');
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-book]'); if (b) { cur = b.dataset.book; await loadBooks(); await load(); return; }
+  const s = e.target.closest('[data-save]'); if (!s) return;
+  const card = s.closest('.vid'); const row = {}; card.querySelectorAll('[data-k]').forEach(i => row[i.dataset.k] = i.value.trim() || null);
+  const { error } = await sb.from('videos').update(row).eq('id', +s.dataset.save);
+  $('msg').hidden = false; $('msg').className = error ? 'msg bad' : 'msg'; $('msg').textContent = error ? '저장하지 못했습니다: ' + error.message : '저장했습니다.';
+  if (!error) load();
+});
+requireMember(async () => { await loadBooks(); await load(); });
+</script>
+</body></html>

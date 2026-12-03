@@ -7,6 +7,11 @@
     { id: '편집자 호칭', level: '확실', re: /(편집자(님)?(에게|께|분께|용|가|는)?|편집부|디자이너(님|에게|께)|조판(자|팀|하실\s?때)|출판사(에|에서)\s?(수정|작업))/ },
     { id: '지시 표식', level: '확실', re: /^\s*(※\s?(편집|작업|참고:?\s?편집)|☞|\[(편집|작업|메모|수정)[^\]]*\]|【(편집|작업)|\((편집|작업)\s?[:：]|<(편집|작업)|\/\/|TODO|FIXME)/i },
     { id: '작업 대상+정중한 지시', level: '확실', re: new RegExp(TARGET + '[^.。]{0,40}(해\\s?주세요|해\\s?주십시오|주세요|바랍니다|부탁드립니다|부탁합니다|하세요|하셔도\\s?됩니다|줄이셔도\\s?됩니다|넣어\\s?주|빼\\s?주|띄워\\s?주|바꿔\\s?주|키워\\s?주|사용해\\s?주|해야\\s?합니다)') },
+    // 영어 원고
+    { id: '편집자 호칭(영문)', level: '확실', re: /\b(note to (the )?(editor|designer|typesetter|publisher)|editor'?s note|for the (editor|designer|typesetter)|dear editor)\b/i },
+    { id: '지시 표식(영문)', level: '확실', re: /^\s*(\[(note|editor|todo|tbd|insert|placeholder)[^\]]*\]|TODO\b|TBD\b|NB:|XXX\b)/i },
+    { id: '그림 넣기 메모(영문)', level: '확실', re: /\b(insert|place|put)\s+(the\s+)?(figure|fig\.?|table|video|image|photo)\s*[\w.\-]*\s*(here|below|above)\b/i },
+    { id: '작업 지시(영문)', level: '확실', re: /\b(please|kindly)\b[^.]{0,50}\b(enlarge|resize|replace|insert|delete|remove|crop|redraw|re-draw|move|align|use the original|reduce|increase the size)\b/i },
     { id: '원본 사용 메모', level: '확실', re: /(원본\s?사용|원본\s?그대로\s?사용|원본에서\s?잘라|새로\s?그려|다시\s?그려|직접\s?편집)/ },
     { id: '정중한 지시(대상 없음)', level: '의심', re: /(해\s?주세요|부탁드립니다|바랍니다|하셔도\s?됩니다)\s*[.。]?\s*$/ },
     { id: '작업 메모 명사형', level: '의심', re: /^(?=.{2,40}$)(?!.*(이다|한다|된다|있다|없다|였다|이며|하며|다\.|요\.))(?=.*([A-Za-z가-힣]에\s|부분|쪽|위|아래|옆)).*(표기|삽입|삭제|수정|교체|확대|축소|넣기|빼기|추가|이동|강조|표시|정렬|보정)\s*(요망|필요|바람|할\s?것)?\s*[.。]?$/ }
@@ -53,6 +58,6 @@
     });
     return { blocks: out, notes: fresh };
   }
-  const api = { detect, split, apply, RULES: RULES.map(r => ({ id: r.id, level: r.level })), version: '1.0' };
+  const api = { detect, split, apply, RULES: RULES.map(r => ({ id: r.id, level: r.level })), version: '1.1' };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.NoteSplit = api;
 })(typeof window !== 'undefined' ? window : globalThis);

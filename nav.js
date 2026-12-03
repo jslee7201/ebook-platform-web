@@ -6,7 +6,7 @@
     { no: 1, key: 'intake', title: '원고 접수', sub: '원고를 받아 구조화합니다', items: [
       { href: 'manuscripts.html', name: '원고 입력', desc: 'PDF·HWPX 보관, 글자 없는 쪽만 OCR' },
       { href: 'convert.html', name: '변환 확인', desc: 'PDF를 블록으로 바꾸고 쪽마다 확인' },
-      { href: 'structure.html', name: '원고 구조 확인', desc: 'HWPX 제목 체계 추정·사람 확인' },
+      { href: 'structure.html', name: '원고 구조 확인', desc: 'HWPX·DOCX 제목 체계 추정·사람 확인' },
       { href: 'notes.html', name: '편집 지시문', desc: '원고 속 편집자용 메모를 본문에서 분리' }] },
     { no: 2, key: 'edit', title: '편집', sub: '기준을 잠그고 용어·표를 다듬습니다', items: [
       { href: 'guides.html', name: '스타일 가이드', desc: '작업 전 가이드 잠금, 규칙 자동 검사' },
@@ -22,7 +22,8 @@
       { href: 'rights.html', name: '권리 게이트', desc: '산출물별 계약·동의·배포 상태' },
       { href: 'figures.html', name: '그림 대장', desc: '그림 출처·허락 범위·인물 동의' },
       { href: 'chatbot.html', name: '챗봇 거절 관리', desc: '거절 사유 4가지, 판정 평가' },
-      { href: 'tts.html', name: 'TTS 비교', desc: '음성 비교·청취 평가·발음 사전' }] }
+      { href: 'tts.html', name: 'TTS 비교', desc: '음성 비교·청취 평가·발음 사전' },
+      { href: 'videos.html', name: '영상 QR', desc: '본문 QR과 실제 영상 주소 연결' }] }
   ];
   const NUM = ['', '①', '②', '③', '④', '⑤'];
   window.EBOOK_STAGES = STAGES; window.EBOOK_NUM = NUM;

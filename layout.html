@@ -21,6 +21,13 @@
     <section class="card" aria-labelledby="p-h">
       <h2 id="p-h">원고와 그림</h2>
       <div id="pinfo" class="note"></div>
+      <details id="pbuild"><summary class="note"><b>구조화 원고로 패키지 만들기</b> (원고 입력·구조 확인을 마친 원고 + 그림 대장 + 영상 QR)</summary>
+        <div style="display:grid;gap:8px;margin-top:8px">
+          <div id="pms" class="note">원고를 불러오는 중…</div>
+          <div class="row"><label class="note" for="plang">언어</label><select id="plang"><option value="en">영어</option><option value="ko">한국어</option></select><button id="pgo" class="btn" type="button">패키지 만들기</button></div>
+          <div id="pbmsg" class="note"></div>
+        </div>
+      </details>
       <div id="padmin" class="row" hidden><label class="note" for="pf">조판 원고 패키지(.json) 올리기</label><input type="file" id="pf" accept=".json,application/json"></div>
       <div class="row"><label class="note" for="ff">수정본 그림 올리기(여러 개 · 파일 이름으로 연결)</label><input type="file" id="ff" accept="image/*" multiple></div>
       <div id="pmsg" class="msg" hidden></div>
@@ -53,8 +60,9 @@
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="config.js?v=2"></script>
-<script src="nav.js?v=1"></script>
-<script src="layoutengine.js?v=3"></script>
+<script src="nav.js?v=2"></script>
+<script src="layoutengine.js?v=4"></script>
+<script src="pkgbuild.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id);
 let books = [], cur = null, pkgRow = null, lay = null, figs = [], images = {}, lastState = null, uid = null, isAdmin = false, running = false, pins = {}, lastReport = [], pinsDirty = false;
@@ -71,7 +79,7 @@ async function loadAll() {
     sb.from('book_layouts').select('*').eq('book_id', cur).maybeSingle(),
     sb.from('figures').select('id,no,source_files').eq('book_id', cur)]);
   pkgRow = p.data; lay = l.data || { template: '학습서', size: 'b5', theme: 'medical', memo: 'outer' }; figs = f.data || [];
-  $('padmin').hidden = !isAdmin; lastState = null; $('print').disabled = true;
+  $('padmin').hidden = !isAdmin; lastState = null; $('print').disabled = true; loadBuildList();
   const pkg = pkgRow?.package;
   $('size').innerHTML = pkg ? Object.entries(pkg.sizes).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('') : '<option value="b5">4×6배판</option>';
   $('tpl').value = lay.template; $('size').value = lay.size; $('theme').value = lay.theme;
@@ -202,6 +210,40 @@ $('ff').onchange = async e => {
   e.target.value = ''; await loadAll(); $('pmsg').hidden = false;
 };
 document.addEventListener('click', async e => { const bk = e.target.closest('[data-book]'); if (bk && !running) { cur = bk.dataset.book; await loadBooks(); await loadAll(); } });
+// ---- 구조화 원고로 패키지 만들기 ----
+let buildMs = [];
+async function loadBuildList() {
+  const { data: ms } = await sb.from('manuscripts').select('id,filename,convert_status,created_at').eq('book_id', cur);
+  const rows = [];
+  for (const m of (ms || [])) { const { count } = await sb.from('structured_blocks').select('*', { count: 'exact', head: true }).eq('manuscript_id', m.id); if (count) rows.push({ ...m, n: count }); }
+  buildMs = rows.sort((a, b) => a.filename.localeCompare(b.filename, 'en', { numeric: true }));
+  $('pms').innerHTML = buildMs.length ? buildMs.map((m, i) => `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-bm="${m.id}" checked> <span>${i + 1}. ${esc(m.filename)}</span> <span class="pill">${m.n}블록</span> <span class="pill ${m.convert_status === '확인 완료' ? 'ok' : 'warn'}">${esc(m.convert_status)}</span></label>`).join('') + '<span class="note">파일 이름 순서가 장(섹션) 순서입니다. 확인 완료가 아닌 원고도 넣을 수 있지만, 추정한 제목이 틀렸을 수 있습니다.</span>' : '구조화된 원고가 없습니다. ① 원고 입력 → 구조 확인(또는 변환 확인)을 먼저 하세요.';
+  $('pgo').disabled = !buildMs.length;
+}
+$('pgo').onclick = async () => {
+  const pick = buildMs.filter(m => document.querySelector(`[data-bm="${m.id}"]`)?.checked); if (!pick.length) return;
+  $('pbmsg').textContent = '만드는 중…';
+  try {
+    const { data: tpl } = await sb.from('layout_packages').select('package').limit(1).maybeSingle();
+    if (!tpl) throw new Error('기본 디자인을 가져올 패키지가 없습니다');
+    const chapters = [];
+    for (const [i, m] of pick.entries()) {
+      const { data: bl } = await sb.from('structured_blocks').select('seq,type,text,meta').eq('manuscript_id', m.id).order('seq');
+      const no = +(m.filename.match(/(\d+)/) || [0, i + 1])[1] || i + 1;
+      const author = (m.filename.match(/\(([^)]+)\)/) || [])[1] || '';
+      chapters.push({ id: 'S' + no, no, author, label: m.filename, blocks: bl || [] });
+    }
+    const [{ data: figs }, { data: vids }] = await Promise.all([
+      sb.from('figures').select('no,caption,source_files,box_text').eq('book_id', cur),
+      sb.from('videos').select('code,section,label,title,description,duration_sec').eq('book_id', cur)]);
+    const b = books.find(x => x.id === cur);
+    const pkg = PkgBuild.build({ template: tpl.package, book: b, lang: $('plang').value, chapters, figures: figs || [], videos: vids || [], qrBase: new URL('qr/', location.href).href, layout: { memo: 'outer', size: 'b5' } });
+    const nBlocks = pkg.chapters.reduce((s, c) => s + c.blocks.length, 0), nFig = pkg.chapters.reduce((s, c) => s + c.blocks.filter(x => x.fig).length, 0);
+    const { error } = await sb.from('layout_packages').upsert({ book_id: cur, package: pkg, version: (pkgRow?.version || 0) + 1, uploaded_by: uid, uploaded_at: new Date().toISOString() });
+    if (error) throw error;
+    await loadAll(); $('pbmsg').textContent = `만들었습니다: 장 ${pkg.chapters.length}개 · 블록 ${nBlocks}개 · 이미지 그림 ${nFig}개 · 그림 파일 ${pkg.figure_files.length}개. 그림 파일이 모자라면 '그림 원본 검수'에서 원본을 올리세요.`;
+  } catch (e) { $('pbmsg').textContent = '만들지 못했습니다: ' + (e.message || e); }
+};
 requireMember(async (s, prof) => { uid = s.user.id; isAdmin = prof.role === 'admin'; await loadBooks(); await loadAll(); });
 </script>
 </body></html>

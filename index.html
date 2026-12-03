@@ -39,7 +39,7 @@
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="config.js?v=2"></script>
-<script src="nav.js?v=1"></script>
+<script src="nav.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id);
 function show(id){ ['login','pending','home'].forEach(x => $(x).hidden = x !== id); }
@@ -61,6 +61,7 @@ const COUNTS = {
   'rights.html': async () => { const n = await head('book_rights', q => q.eq('publish_status', '배포')); return n == null ? null : { label: `배포 ${n}` }; },
   'figures.html': async () => { const n = await head('figures', q => q.not('rights_status', 'in', '("불필요","허락")')); return n ? { n, label: `권리 확인 ${n}`, warn: true, todo: '그림 권리(출처·허락) 확인' } : { label: '모두 확인', ok: true }; },
   'chatbot.html': async () => { const { data } = await sb.from('chat_eval_runs').select('passed,total').order('created_at', { ascending: false }).limit(1); const r = data?.[0]; return r ? { label: `평가 ${r.passed}/${r.total}`, ok: r.passed === r.total } : { label: '평가 전' }; },
+  'videos.html': async () => { const n = await head('videos', q => q.neq('status', '연결됨')); const t = await head('videos'); if (!t) return null; return n ? { n, label: `연결 전 ${n}`, warn: true, todo: '영상 호스팅 후 QR에 실제 영상 주소 연결' } : { label: '모두 연결', ok: true }; },
   'tts.html': async () => { const n = await head('tts_ratings'); return n ? { label: `평가 ${n}` } : { n: 1, label: '평가 0', warn: true, todo: 'TTS 음성 청취 평가 (아직 0건)', count: '시작' }; }
 };
 async function buildHome() {

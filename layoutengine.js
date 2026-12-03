@@ -18,7 +18,11 @@
       // 참고문헌은 메모 칸 없이 (본문만 메모)
       `.refs-head,ol.refs{page:refs}@page refs:right{margin:${mt}mm ${mo}mm ${mb}mm ${mi}mm;@right-top{content:none;border:0;background:none}}@page refs:left{margin:${mt}mm ${mi}mm ${mb}mm ${mo}mm;@left-top{content:none;border:0;background:none}}`;
   }
-  const citeWrap = h => h.replace(/(>[^<]*)/g, seg => seg.replace(/그림\s*(\d+\.\d+)(?![\d])/g, (m, no) => `${m}<span class="qc" data-f="${no}"></span>`));
+  // 본문 속 그림 인용 뒤에 측정용 표식. 기본은 한국어 '그림 1.1', 패키지에 cite가 있으면 그 형식(영어 'Figure 1', 'Fig. 2-1')을 장별 그림 번호로
+  const citeWrap = (h, pkg, ch) => {
+    if (pkg.cite && pkg.cite.pattern) { const re = new RegExp(pkg.cite.pattern + '(?![0-9-])', 'g'); return h.replace(/(>[^<]*)/g, seg => seg.replace(re, (m, n) => `${m}<span class="qc" data-f="${ch.citePrefix || ''}${n}"></span>`)); }
+    return h.replace(/(>[^<]*)/g, seg => seg.replace(/그림\s*(\d+\.\d+)(?![\d])/g, (m, no) => `${m}<span class="qc" data-f="${no}"></span>`));
+  };
 
   // 문서 만들기. st = { order: {chId: [blockIndex…]}, sizeCls: {no: 'fs1'|'fs2'}, cut: {chId, upto} }
   function buildHtml(pkg, o, st = {}) {
@@ -29,8 +33,8 @@
       if (st.cut && st.cut.chId === ch.id) idx = idx.slice(0, st.cut.upto);
       const body = idx.map(i => {
         const b = ch.blocks[i]; let h = b.html;
-        if (b.fig && st.sizeCls && st.sizeCls[b.fig]) h = h.replace(/<figure id="fig-([\d.]+)" class="/, m => m + st.sizeCls[b.fig] + ' ');
-        if (b.tag === 'p' || b.tag === 'aside') h = citeWrap(h);
+        if (b.fig && st.sizeCls && st.sizeCls[b.fig]) h = h.replace(/<figure id="fig-([^"]+)" class="/, m => m + st.sizeCls[b.fig] + ' ');
+        if (b.tag === 'p' || b.tag === 'aside') h = citeWrap(h, pkg, ch);
         const nx = ch.blocks[idx[idx.indexOf(i) + 1]]; if (b.tag === 'h2' && nx && /^<ol class="refs"/.test(nx.html)) h = h.replace('<h2 ', '<h2 class="refs-head" ');
         return h.replace(/data-file="([^"]+)" src=""/g, (m, f) => { const im = (o.images || {})[f]; if (!im) return `alt-missing="${esc(f)}"`;
           // 측정할 때는 같은 비율의 빈 SVG로 대신함(배치는 크기 비율만 쓰므로 결과가 같고, 큰 그림을 매번 불러오지 않음)
@@ -39,8 +43,8 @@
       }).join('');
       return `<article class="chapter">${ch.header}<div class="flow">${body}</div></article>`;
     }).join('');
-    const cover = `<section class="cover"><h1>${esc(pkg.book_title)}</h1><p>${esc(pkg.chapters.map(c => c.num + '장 ' + c.title).join(', '))} · 웹 조판</p><p>${esc(pkg.imprint || '')}</p></section>`;
-    return `<!doctype html><html lang="ko" data-theme="${esc(o.theme || 'medical')}"><head><meta charset="utf-8">${pkg.font_link}<style>${css}</style></head><body><main class="book ${o.memo === 'outer' ? 'memo' : ''}">${cover}${chs}</main></body></html>`;
+    const cover = pkg.lang === 'en' ? `<section class="cover"><h1>${esc(pkg.book_title)}</h1><p>${pkg.chapters.length} sections · web layout</p><p>${esc(pkg.imprint || '')}</p></section>` : `<section class="cover"><h1>${esc(pkg.book_title)}</h1><p>${esc(pkg.chapters.map(c => c.num + '장 ' + c.title).join(', '))} · 웹 조판</p><p>${esc(pkg.imprint || '')}</p></section>`;
+    return `<!doctype html><html lang="${esc(pkg.lang || 'ko')}" data-theme="${esc(o.theme || 'medical')}"><head><meta charset="utf-8">${pkg.font_link}<style>${css}</style></head><body><main class="book ${o.memo === 'outer' ? 'memo' : ''}">${cover}${chs}</main></body></html>`;
   }
 
   // iframe 안에서 쪽 나누기 → 측정
@@ -164,6 +168,6 @@
     const final = evaluate(pkg, m);
     return { state: st, report, final, pages: m.pages, trials };
   }
-  const api = { buildHtml, render, optimize, memoCss, scoreFig, applyPin, pinOf, nudge, evaluate, version: '1.2', PAGED };
+  const api = { buildHtml, render, optimize, memoCss, scoreFig, applyPin, pinOf, nudge, evaluate, version: '1.3', PAGED };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LayoutEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Video</title>
+<link rel="stylesheet" href="app.css?v=7">
+<style>main{max-width:560px;min-height:80vh;display:grid;align-content:center;gap:14px;text-align:center}.code{font-family:ui-monospace,monospace;color:var(--muted);font-size:13px}</style>
+</head><body>
+<main>
+  <h1 id="t">Opening the video…</h1>
+  <p id="m" class="muted" style="margin:0"></p>
+  <p class="code" id="c"></p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+<script src="config.js?v=2"></script>
+<script>
+// 책의 QR 코드가 가리키는 고정 주소. 실제 영상 주소는 '영상 QR' 화면에서 연결하며, 영상 호스팅이 바뀌어도 인쇄된 QR은 그대로 쓸 수 있습니다.
+(async () => {
+  const code = (new URLSearchParams(location.search).get('c') || '').trim().toUpperCase();
+  document.getElementById('c').textContent = code ? 'Code ' + code : '';
+  if (!/^[A-Z0-9-]{3,40}$/.test(code)) { t.textContent = 'Video not found'; m.textContent = 'Please check the QR code.'; return; }
+  const { data } = await sb.from('videos').select('title,target_url').eq('code', code).maybeSingle();
+  if (data && /^https:\/\//.test(data.target_url || '')) { t.textContent = data.title; m.textContent = 'Redirecting to the video…'; location.replace(data.target_url); return; }
+  t.textContent = 'This video is being prepared';
+  m.textContent = 'The video for this QR code will be available soon. Please try again later.';
+})();
+</script>
+</body></html>
