@@ -18,6 +18,24 @@
       // 참고문헌은 메모 칸 없이 (본문만 메모)
       `.refs-head,ol.refs{page:refs}@page refs:right{margin:${mt}mm ${mo}mm ${mb}mm ${mi}mm;@right-top{content:none;border:0;background:none}}@page refs:left{margin:${mt}mm ${mi}mm ${mb}mm ${mo}mm;@left-top{content:none;border:0;background:none}}`;
   }
+  // 일반(메모 칸 없음) 단행본: 그림·표는 본문 폭 가득(세로로 긴 그림은 본문 높이의 70%까지), 모던 테마는 가벼운 단행본 장식
+  function generalCss() {
+    const g = '.book:not(.memo)', m = '[data-theme=modern] ' + g;
+    return `${g}{--base:10.5pt;--lh:1.6}` +
+      `${g} figure{margin:1.3em 0 1.5em;padding:0;background:none;border:0;border-radius:0}` +
+      `${g} figure img{width:auto;height:auto;max-width:100%;max-height:150mm;box-shadow:0 0 0 .4pt #c9ced8}` +
+      `${g} figure.fs1 img{max-height:92mm}${g} figure.fs2 img{max-height:84mm}` +
+      `${g} .figgrid{display:flex;flex-wrap:wrap;justify-content:center;gap:3mm}${g} .figgrid img{width:calc(50% - 1.5mm);max-width:calc(50% - 1.5mm)}` +
+      `${g} figcaption{margin-top:.55em;font-size:.8em;text-align:left}${g} .tbl-wrap{margin:1.3em 0}${g} table{font-size:.85em}` +
+      `${m} .chap-open{border-bottom:0;padding:0;margin:0 0 2.4em}` +
+      `${m} .chap-no{display:inline-block;font-size:.8em;letter-spacing:.32em;color:#fff;background:var(--accent);padding:.3em .7em}` +
+      `${m} .chap-open h1{font-size:2.1em;line-height:1.2;margin:.5em 0 0;color:var(--accent)}` +
+      `${m} .chap-open h1::after{content:'';display:block;width:22mm;height:1.3mm;background:var(--accent2);margin-top:5mm}` +
+      `${m} h2{border-top:0;background:none;color:var(--accent);padding:0 0 .25em;border-bottom:1.2pt solid var(--accent);border-radius:0;font-size:1.3em}` +
+      `${m} h3{color:var(--accent2)}${m} figcaption b{color:var(--accent2);margin-right:.3em}` +
+      `${m} aside.box{background:var(--quote-bg);border:0;border-left:3px solid var(--accent);border-radius:0}` +
+      `[data-theme=modern] .cover{border-bottom-color:var(--accent2)}`;
+  }
   // 본문 속 그림 인용 뒤에 측정용 표식. 기본은 한국어 '그림 1.1', 패키지에 cite가 있으면 그 형식(영어 'Figure 1', 'Fig. 2-1')을 장별 그림 번호로
   const citeWrap = (h, pkg, ch) => {
     if (pkg.cite && pkg.cite.pattern) { const re = new RegExp(pkg.cite.pattern + '(?![0-9-])', 'g'); return h.replace(/(>[^<]*)/g, seg => seg.replace(re, (m, n) => `${m}<span class="qc" data-f="${ch.citePrefix || ''}${n}"></span>`)); }
@@ -27,7 +45,7 @@
   // 문서 만들기. st = { order: {chId: [blockIndex…]}, sizeCls: {no: 'fs1'|'fs2'}, cut: {chId, upto} }
   function buildHtml(pkg, o, st = {}) {
     const z = pkg.sizes[o.size || 'b5'];
-    const css = pkg.css + pkg.page_css[o.size || 'b5'] + (o.memo === 'outer' ? memoCss(z) : '') + '.qc{display:inline}';
+    const css = pkg.css + pkg.page_css[o.size || 'b5'] + (o.memo === 'outer' ? memoCss(z) : generalCss()) + '.qc{display:inline}';
     const chs = pkg.chapters.map(ch => {
       let idx = (st.order && st.order[ch.id]) || ch.blocks.map((_, i) => i);
       if (st.cut && st.cut.chId === ch.id) idx = idx.slice(0, st.cut.upto);
@@ -168,6 +186,6 @@
     const final = evaluate(pkg, m);
     return { state: st, report, final, pages: m.pages, trials };
   }
-  const api = { buildHtml, render, optimize, memoCss, scoreFig, applyPin, pinOf, nudge, evaluate, version: '1.4', PAGED };
+  const api = { buildHtml, generalCss, render, optimize, memoCss, scoreFig, applyPin, pinOf, nudge, evaluate, version: '1.5', PAGED };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LayoutEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

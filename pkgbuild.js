@@ -28,7 +28,8 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
     const outCh = chapters.map((c, ci) => {
       const chNo = c.no ?? ci + 1;
       const head = c.blocks.find(b => b.type === 'h1');
-      const title = head ? head.text : `Section ${chNo}`;
+      // 장 번호 표식(SECTION n)과 겹치는 제목 앞 'Section 1.' 'Section II:'는 화면에서만 뺌(원고는 그대로)
+      const title = head ? head.text.replace(/^\s*Section\s+(?:\d+|[IVX]+)\s*[.:]\s*/i, '') : `Section ${chNo}`;
       const figs = figures.filter(f => { const p = figParts(f.no); return p && p.ch === chNo; });
       const vids = videos.filter(v => (v.section || '').replace(/\D/g, '') === String(chNo));
       const placedF = new Set(), placedV = new Set();
@@ -89,6 +90,6 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
       chapters: outCh, figure_files: files, built_from: 'site:structured_blocks', built_at: new Date().toISOString()
     };
   }
-  const api = { build, figParts, version: '1.1' };
+  const api = { build, figParts, version: '1.2' };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PkgBuild = api;
 })(typeof window !== 'undefined' ? window : globalThis);

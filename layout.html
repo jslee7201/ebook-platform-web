@@ -61,8 +61,8 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="config.js?v=2"></script>
 <script src="nav.js?v=2"></script>
-<script src="layoutengine.js?v=5"></script>
-<script src="pkgbuild.js?v=2"></script>
+<script src="layoutengine.js?v=6"></script>
+<script src="pkgbuild.js?v=3"></script>
 <script>
 const $ = id => document.getElementById(id);
 let books = [], cur = null, pkgRow = null, lay = null, figs = [], images = {}, lastState = null, uid = null, isAdmin = false, running = false, pins = {}, lastReport = [], pinsDirty = false;
@@ -239,7 +239,7 @@ $('pgo').onclick = async () => {
       sb.from('figures').select('no,caption,source_files,box_text').eq('book_id', cur),
       sb.from('videos').select('code,section,label,title,description,duration_sec').eq('book_id', cur)]);
     const b = books.find(x => x.id === cur);
-    const pkg = PkgBuild.build({ template: tpl.package, book: b, lang: $('plang').value, chapters, figures: figs || [], videos: vids || [], qrBase: new URL('qr/', location.href).href, layout: { memo: 'outer', size: 'b5' } });
+    const pkg = PkgBuild.build({ template: tpl.package, book: b, lang: $('plang').value, chapters, figures: figs || [], videos: vids || [], qrBase: new URL('qr/', location.href).href, layout: { memo: $('tpl').value === '학습서' ? 'outer' : 'none', size: $('size').value } });
     const nBlocks = pkg.chapters.reduce((s, c) => s + c.blocks.length, 0), nFig = pkg.chapters.reduce((s, c) => s + c.blocks.filter(x => x.fig).length, 0);
     const { error } = await sb.from('layout_packages').upsert({ book_id: cur, package: pkg, version: (pkgRow?.version || 0) + 1, uploaded_by: uid, uploaded_at: new Date().toISOString() });
     if (error) throw error;
