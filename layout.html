@@ -61,7 +61,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="config.js?v=2"></script>
 <script src="nav.js?v=2"></script>
-<script src="layoutengine.js?v=4"></script>
+<script src="layoutengine.js?v=5"></script>
 <script src="pkgbuild.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -213,15 +213,17 @@ document.addEventListener('click', async e => { const bk = e.target.closest('[da
 // ---- 구조화 원고로 패키지 만들기 ----
 let buildMs = [];
 async function loadBuildList() {
-  const { data: ms } = await sb.from('manuscripts').select('id,filename,convert_status,created_at').eq('book_id', cur);
+  const book = cur;   // 불러오는 사이 책을 바꾸면 이전 결과는 버림
+  const { data: ms } = await sb.from('manuscripts').select('id,filename,convert_status,created_at').eq('book_id', book);
   const rows = [];
   for (const m of (ms || [])) { const { count } = await sb.from('structured_blocks').select('*', { count: 'exact', head: true }).eq('manuscript_id', m.id); if (count) rows.push({ ...m, n: count }); }
+  if (book !== cur) return;
   buildMs = rows.sort((a, b) => a.filename.localeCompare(b.filename, 'en', { numeric: true }));
   $('pms').innerHTML = buildMs.length ? buildMs.map((m, i) => `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-bm="${m.id}" checked> <span>${i + 1}. ${esc(m.filename)}</span> <span class="pill">${m.n}블록</span> <span class="pill ${m.convert_status === '확인 완료' ? 'ok' : 'warn'}">${esc(m.convert_status)}</span></label>`).join('') + '<span class="note">파일 이름 순서가 장(섹션) 순서입니다. 확인 완료가 아닌 원고도 넣을 수 있지만, 추정한 제목이 틀렸을 수 있습니다.</span>' : '구조화된 원고가 없습니다. ① 원고 입력 → 구조 확인(또는 변환 확인)을 먼저 하세요.';
   $('pgo').disabled = !buildMs.length;
 }
 $('pgo').onclick = async () => {
-  const pick = buildMs.filter(m => document.querySelector(`[data-bm="${m.id}"]`)?.checked); if (!pick.length) return;
+  if (buildMs.some(m => !m.id)) return; const pick = buildMs.filter(m => document.querySelector(`[data-bm="${m.id}"]`)?.checked); if (!pick.length) return;
   $('pbmsg').textContent = '만드는 중…';
   try {
     const { data: tpl } = await sb.from('layout_packages').select('package').limit(1).maybeSingle();

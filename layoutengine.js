@@ -52,7 +52,7 @@
     return new Promise((resolve, reject) => {
       const id = 'r' + Math.random().toString(36).slice(2);
       const measure = `(${measureInFrame.toString()})`;
-      const boot = `<script>window.PagedConfig={auto:true,after:()=>{try{parent.postMessage({__lay:'${id}',m:${measure}()},'*')}catch(e){parent.postMessage({__lay:'${id}',err:String(e)},'*')}}};<\/script><script src="${PAGED}"><\/script>`;
+      const boot = `<script>window.PagedConfig={auto:true,before:async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));if(document.fonts)await document.fonts.ready;},after:()=>{try{parent.postMessage({__lay:'${id}',m:${measure}()},'*')}catch(e){parent.postMessage({__lay:'${id}',err:String(e)},'*')}}};<\/script><script src="${PAGED}"><\/script>`;
       const t = setTimeout(() => { removeEventListener('message', on); reject(new Error('쪽 나누기 시간 초과')); }, timeoutMs);
       function on(e) { if (e.data && e.data.__lay === id) { clearTimeout(t); removeEventListener('message', on); e.data.err ? reject(new Error(e.data.err)) : resolve(e.data.m); } }
       addEventListener('message', on);
@@ -168,6 +168,6 @@
     const final = evaluate(pkg, m);
     return { state: st, report, final, pages: m.pages, trials };
   }
-  const api = { buildHtml, render, optimize, memoCss, scoreFig, applyPin, pinOf, nudge, evaluate, version: '1.3', PAGED };
+  const api = { buildHtml, render, optimize, memoCss, scoreFig, applyPin, pinOf, nudge, evaluate, version: '1.4', PAGED };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LayoutEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

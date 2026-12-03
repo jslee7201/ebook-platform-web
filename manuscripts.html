@@ -130,10 +130,13 @@ async function save(blob, name) {
     const bookId = $('book').value, v = pages.length ? verdict() : { st: '추출 가능', ratio: null, bad: 0, ocr: 0 };
     const ext = (name.match(/\.[a-z0-9]+$/i) || [''])[0].toLowerCase();
     const path = `${bookId}/${crypto.randomUUID()}${ext}`;
-    const up = await sb.storage.from('manuscripts').upload(path, blob, { contentType: blob.type || 'application/octet-stream' });
+    // 한컴오피스가 깔린 PC는 docx를 'application/haansoftdocx'로 알려 주므로, 확장자로 표준 형식을 정함
+    const MIME = { '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.hwpx': 'application/hwp+zip', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
+    const ctype = MIME[ext] || blob.type || 'application/octet-stream';
+    const up = await sb.storage.from('manuscripts').upload(path, blob, { contentType: ctype });
     if (up.error) throw up.error;
     const { data: ms, error } = await sb.from('manuscripts').insert({
-      book_id: bookId, kind: $('kind').value, filename: name, storage_path: path, mime: blob.type, size_bytes: blob.size, pages: pages.length || null,
+      book_id: bookId, kind: $('kind').value, filename: name, storage_path: path, mime: ctype, size_bytes: blob.size, pages: pages.length || null,
       text_status: v.st, hangul_ratio: v.ratio, ocr_pages: pages.filter(p => p.source === 'OCR').length, ocr_engine: pages.some(p => p.source === 'OCR') ? 'tesseract.js 5.1 (kor+eng)' : null,
       original_request: (v.bad || v.ocr) ? '요청 필요' : '불필요', note: $('note').value.trim() || null }).select().single();
     if (error) throw error;
