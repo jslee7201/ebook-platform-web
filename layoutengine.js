@@ -45,14 +45,16 @@
   // 문서 만들기. st = { order: {chId: [blockIndex…]}, sizeCls: {no: 'fs1'|'fs2'}, cut: {chId, upto} }
   function buildHtml(pkg, o, st = {}) {
     const z = pkg.sizes[o.size || 'b5'];
-    const css = pkg.css + pkg.page_css[o.size || 'b5'] + (o.memo === 'outer' ? memoCss(z) : generalCss()) + '.qc{display:inline}';
+    const css = pkg.css + pkg.page_css[o.size || 'b5'] + (o.memo === 'outer' ? memoCss(z) : generalCss()) + '.qc{display:inline}.book ul.keep{break-inside:avoid}.book li{break-inside:avoid}.book p.tt{letter-spacing:-.008em;word-spacing:-.06em}.book p.tl{letter-spacing:.006em;word-spacing:.08em}';
     const chs = pkg.chapters.map(ch => {
       let idx = (st.order && st.order[ch.id]) || ch.blocks.map((_, i) => i);
       if (st.cut && st.cut.chId === ch.id) idx = idx.slice(0, st.cut.upto);
       const body = idx.map(i => {
         const b = ch.blocks[i]; let h = b.html;
+        if (b.tag === 'p' && st.track) { const id = (h.match(/^<p id="([^"]+)"/) || [])[1]; if (id && st.track[id]) h = h.replace('<p id=', `<p class="${st.track[id]}" id=`); }
         if (b.fig && st.sizeCls && st.sizeCls[b.fig]) h = h.replace(/<figure id="fig-([^"]+)" class="/, m => m + st.sizeCls[b.fig] + ' ');
         if (b.tag === 'p' || b.tag === 'aside') h = citeWrap(h, pkg, ch);
+        if (b.tag === 'ul' && (h.match(/<li>/g) || []).length <= 6) h = h.replace('<ul class="blist">', '<ul class="blist keep">');   // 짧은 목록은 쪽에서 가르지 않음
         const nx = ch.blocks[idx[idx.indexOf(i) + 1]]; if (b.tag === 'h2' && nx && /^<ol class="refs"/.test(nx.html)) h = h.replace('<h2 ', '<h2 class="refs-head" ');
         return h.replace(/data-file="([^"]+)" src=""/g, (m, f) => { const im = (o.images || {})[f]; if (!im) return `alt-missing="${esc(f)}"`;
           // 측정할 때는 같은 비율의 빈 SVG로 대신함(배치는 크기 비율만 쓰므로 결과가 같고, 큰 그림을 매번 불러오지 않음)
@@ -89,10 +91,33 @@
       area.querySelectorAll('figure[id^="fig-"]').forEach(f => { const no = f.id.slice(4); if (!(no in F)) F[no] = [i, (f.getBoundingClientRect().top - ar.top) / PX]; });
       area.querySelectorAll('.qc').forEach(q => { const no = q.dataset.f; if (!(no in C)) C[no] = i; });
     });
-    return { F, C, gaps, pages: pages.length };
+    // 쪽 끝에서 내용이 어떻게 끊기는지 (마지막 쪽은 제외). turn = 오른쪽 쪽 → 넘겨야 이어짐
+    const T = []; const lp = document.querySelector('.flow > p'); const lh = lp ? parseFloat(getComputedStyle(lp).lineHeight) || 20 : 20;
+    const vis = pg => [...pg.querySelectorAll('.pagedjs_page_content .flow > *')].filter(e => e.getBoundingClientRect().height > 0 && !e.classList.contains('qc'));
+    pages.forEach((pg, i) => {
+      if (i >= pages.length - 1) return;
+      const els = vis(pg), last = els[els.length - 1]; if (!last) return;
+      const turn = pg.classList.contains('pagedjs_right_page'), tg = last.tagName.toLowerCase(), split = last.hasAttribute('data-split-to');
+      const add = k => T.push({ page: i, turn, k, text: (last.textContent || '').trim().slice(-70) });
+      if (/^h[2-4]$/.test(tg)) add('heading');
+      else if (split) {
+        if (tg === 'aside') add('box'); else if (tg === 'ul' || tg === 'ol') add('list'); else if (tg === 'div' || tg === 'table') add('table');
+        else if (tg === 'p') { const nf = vis(pages[i + 1])[0];
+          if (last.getBoundingClientRect().height < lh * 1.6) add('orphan');
+          else if (nf && nf.hasAttribute('data-split-from') && nf.getBoundingClientRect().height < lh * 1.6) add('widow');
+          else if (turn && !/[.!?:;"”’)]$/.test((last.textContent || '').trim())) add('sentence'); }
+      }
+    });
+    const P = pages.map(pg => vis(pg).filter(e => e.tagName === 'P' && e.id).map(e => e.id));
+    return { F, C, gaps, T, P, pages: pages.length };
   }
 
   const spread = i => Math.floor((i + 1) / 2);
+  // 쪽 끝 끊김 점수 [펼침면 안(왼→오른쪽), 쪽 넘김(오른쪽→다음 쪽)]. 넘김 자리를 그림 같은 쪽(0)·같은 펼침면(1)보다 앞세움
+  const TW = { heading: [4, 6], box: [1.5, 5], table: [1.5, 5], list: [1, 3], orphan: [2, 3], widow: [2, 3], sentence: [0, .5] };
+  const TL = { heading: '쪽 아래 소제목', box: '상자가 갈라짐', table: '표가 갈라짐', list: '목록이 갈라짐', orphan: '문단 첫 줄만 남음', widow: '문단 끝 한 줄이 넘어감', sentence: '문장이 넘김에서 끊김' };
+  const turnScore = (m, lo, hi) => (m.T || []).filter(t => t.page >= lo && t.page <= hi).reduce((s, t) => s + TW[t.k][t.turn ? 1 : 0], 0);
+  function turnReport(m) { return (m.T || []).filter(t => TW[t.k][t.turn ? 1 : 0] > 0).map(t => ({ page: t.page + 1, next: t.page + 2, turn: t.turn, kind: t.k, label: TL[t.k], weight: TW[t.k][t.turn ? 1 : 0], text: t.text })); }
   function scoreFig(no, m) {
     if (!(no in m.F)) return [999, {}];
     const [fp, fy] = m.F[no]; const info = { fig_page: fp + 1 }; let s;
@@ -142,7 +167,10 @@
           const s2 = { order: { ...st.order, [ch.id]: order }, sizeCls: { ...st.sizeCls }, cut: { chId: ch.id, upto: k + 13 } };
           if (sc) s2.sizeCls[no] = sc; else delete s2.sizeCls[no];
           trials++; onProgress({ figure: no, trials });
-          return scoreFig(no, await render(buildHtml(pkg, { ...o, measure: true }, s2), frame));
+          const m = await render(buildHtml(pkg, { ...o, measure: true }, s2), frame); const [fs, inf] = scoreFig(no, m);
+          const pg = [inf.fig_page, inf.cite_page].filter(x => x != null).map(x => x - 1); if (!pg.length) return [fs, inf];
+          const ts = turnScore(m, Math.min(...pg) - 1, Math.min(Math.max(...pg) + 1, m.pages - 3)); inf.turn_score = ts;
+          return [fs + ts, inf];
         };
         if (pins[no]) {   // 편집자가 고정한 그림은 찾지 않고 그 자리·크기 그대로
           const ord = applyPin(st.order[ch.id], ch, no, pins[no]); const sc = pins[no].size || '';
@@ -172,7 +200,7 @@
             const pen = Math.abs(c.d) * .15 + SPEN[c.sc], cur = best.s + Math.abs(best.d) * .15 + SPEN[best.sc];
             if (pen >= cur) break;
             const [s, inf] = await trial(c.order, c.sc);
-            if (c.x4 && s >= 3) continue;
+            if (c.x4 && s - (inf.turn_score || 0) >= 3) continue;
             if (s + pen < cur) best = { s, d: c.d, sc: c.sc, order: c.order, info: inf };
             if (s < 1) break;
           }
@@ -181,11 +209,29 @@
         report.push({ figure: no, shift: best.d, size: best.sc || '원래 크기', ...best.info });
       }
     }
+    // 2단계 줄 조정: 쪽 끝 문제 자리마다, 그 쪽(과 같은 펼침면 왼쪽 쪽)의 문단 하나를 자간·낱말 간격을 아주 조금 좁히거나(tt) 넓혀(tl)
+    // 한 줄을 당기거나 밀어 봄. 전체 점수(쪽 끝 + 그림)가 줄 때만 받아들임. 고정한 그림이 있는 쪽도 그림 자리는 바꾸지 않음
+    st.track = {}; const track = [];
+    const total = m => turnScore(m, 0, m.pages) + evaluate(pkg, m).reduce((a, f) => a + scoreFig(f.figure, m)[0], 0);
+    let cm = await render(buildHtml(pkg, { ...o, measure: true }, st), frame); trials++; let cs = total(cm);
+    const tried = new Set();
+    for (let guard = 0; guard < 40; guard++) {
+      const iss = (cm.T || []).filter(t => TW[t.k][t.turn ? 1 : 0] > 0 && !tried.has(t.page + t.k)).sort((a, b) => TW[b.k][b.turn ? 1 : 0] - TW[a.k][a.turn ? 1 : 0] || a.page - b.page)[0];
+      if (!iss) break; tried.add(iss.page + iss.k);
+      const pgs = iss.turn && iss.page > 0 ? [iss.page, iss.page - 1] : [iss.page];
+      const ids = pgs.flatMap(i => [...(cm.P[i] || [])].reverse()).filter(id => !st.track[id]).slice(0, 4);
+      let done = false;
+      for (const id of ids) { for (const cls of ['tt', 'tl']) {
+        const s2 = { ...st, track: { ...st.track, [id]: cls } }; trials++; onProgress({ figure: `줄 조정 ${iss.page + 1}쪽`, trials });
+        const m2 = await render(buildHtml(pkg, { ...o, measure: true }, s2), frame); const sc = total(m2);
+        if (sc < cs - .01) { st.track = s2.track; cm = m2; track.push({ page: iss.page + 1, kind: iss.k, para: id, cls, gain: +(cs - sc).toFixed(2) }); cs = sc; done = true; break; }
+      } if (done) break; }
+    }
     // 최종 확인: 전체를 한 번 더 나눠 그림-인용 쪽을 다시 잼
     const m = await render(buildHtml(pkg, { ...o, measure: true }, st), frame); trials++;
     const final = evaluate(pkg, m);
-    return { state: st, report, final, pages: m.pages, trials };
+    return { state: st, report, final, turns: turnReport(m), track, pages: m.pages, trials };
   }
-  const api = { buildHtml, generalCss, render, optimize, memoCss, scoreFig, applyPin, pinOf, nudge, evaluate, version: '1.5', PAGED };
+  const api = { buildHtml, generalCss, turnReport, turnScore, render, optimize, memoCss, scoreFig, applyPin, pinOf, nudge, evaluate, version: '1.7', PAGED };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LayoutEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

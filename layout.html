@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="app.css?v=7">
 <style>
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px}
-#fr{width:100%;height:720px;border:1px solid var(--line);border-radius:8px;background:#e9ecf1}
+#fr{width:100%;height:820px;border:1px solid var(--line);border-radius:8px;background:#e9ecf1}
 .prog{height:8px;border-radius:4px;background:var(--accent-soft);overflow:hidden}.prog>i{display:block;height:100%;background:var(--accent);width:0;transition:width .3s}
 </style>
 </head><body>
@@ -38,7 +38,8 @@
         <label for="tpl">템플릿</label><select id="tpl"><option value="학습서">학습서 (바깥쪽 메모 칸)</option><option value="일반">일반</option></select>
         <label for="size">판형</label><select id="size"></select>
         <label for="theme">디자인</label><select id="theme"><option value="medical">메디컬</option><option value="classic">클래식</option><option value="modern">모던</option><option value="health">헬스</option></select>
-        <label>그림 규칙</label><span class="note">같은 쪽 우선 → 같은 펼침면. 자리 ±4블록, 크기는 95mm·78mm까지만 줄임(레이블 판독성), 절 제목은 넘지 않음</span>
+        <label>그림 규칙</label><span class="note">같은 쪽 우선 → 같은 펼침면. 자리 ±4블록, 크기는 조금만 줄임(학습서 95·78mm, 일반 92·84mm), 절 제목은 넘지 않음</span>
+        <label>넘김 자리</label><span class="note"><b>쪽 넘김(오른쪽 쪽 끝)을 그림 같은 쪽보다 앞세움</b>: 쪽 아래 소제목, 갈라진 상자·표·목록, 한 줄만 남은 문단, 끊긴 문장을 줄이도록 그림 자리·크기를 고름. 그림은 같은 펼침면까지만 양보</span>
       </div>
       <div class="row"><button id="save" class="btn ghost" type="button">설정 저장</button><button id="run" class="btn" type="button">그림 배치 계산</button><button id="prev" class="btn ghost" type="button">현재 배치로 미리보기</button><button id="print" class="btn ghost" type="button" disabled>인쇄·PDF 저장</button></div>
       <div class="prog" aria-hidden="true"><i id="bar"></i></div>
@@ -53,15 +54,21 @@
     <details><summary class="note">계산 이력</summary><ol id="runs" class="note"></ol></details>
   </section>
 
+  <section class="card" aria-labelledby="t-h">
+    <div class="row" style="justify-content:space-between"><h2 id="t-h">쪽 끝·넘김 자리 검사</h2><div id="tsum" class="row"></div></div>
+    <p class="note" style="margin:0">오른쪽 쪽의 끝은 독자가 <b>쪽을 넘겨야</b> 이어 읽을 수 있는 자리입니다. 펼침면 안(왼쪽→오른쪽)은 함께 보여서 덜 나쁩니다. 남은 자리는 그림 ▲▼·크기로 고치거나 원고(문장 길이)를 조정하세요. 줄을 누르면 미리보기에서 그 쪽으로 갑니다.</p>
+    <div class="tbl"><table><thead><tr><th>쪽</th><th>자리</th><th>문제</th><th>쪽 끝 내용</th></tr></thead><tbody id="trows"><tr><td colspan="4" class="note">아직 계산하지 않았습니다.</td></tr></tbody></table></div>
+  </section>
+
   <section class="card" aria-labelledby="v-h">
-    <h2 id="v-h">미리보기</h2>
+    <div class="row" style="justify-content:space-between"><h2 id="v-h">미리보기</h2><label class="note"><input type="checkbox" id="spread" checked> 펼침면으로 보기 (왼쪽=짝수 쪽 · 오른쪽 쪽 끝 주황 띠=넘김, 빨간 테두리=문제 자리)</label></div>
     <iframe id="fr" title="조판 미리보기"></iframe>
   </section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="config.js?v=2"></script>
 <script src="nav.js?v=2"></script>
-<script src="layoutengine.js?v=6"></script>
+<script src="layoutengine.js?v=8"></script>
 <script src="pkgbuild.js?v=3"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -124,13 +131,33 @@ function showRows(final, report) {
   $('sum').innerHTML = Object.entries(sum).map(([k, v]) => `<span class="pill ${cls[k] ?? ''}">${esc(k)} ${v}</span>`).join('');
   return sum;
 }
+let lastTurns = [];
+function showTurns(turns) {
+  lastTurns = turns || [];
+  const t = lastTurns.filter(x => x.turn), w = lastTurns.filter(x => !x.turn);
+  $('tsum').innerHTML = `<span class="pill ${t.length ? 'bad' : 'ok'}">넘김 자리 문제 ${t.length}</span><span class="pill ${w.length ? 'warn' : 'ok'}">펼침면 안 ${w.length}</span>`;
+  $('trows').innerHTML = lastTurns.sort((a, b) => b.turn - a.turn || a.page - b.page).map(x => `<tr data-goto="${x.page}" style="cursor:pointer"><td>${x.page}→${x.next}</td><td><span class="pill ${x.turn ? 'bad' : 'warn'}">${x.turn ? '쪽 넘김' : '펼침면 안'}</span></td><td>${esc(x.label)}</td><td class="note">…${esc(x.text)}</td></tr>`).join('') || '<tr><td colspan="4" class="note">문제 자리가 없습니다.</td></tr>';
+  applySpread();
+}
+// 미리보기를 펼침면으로: 첫 쪽(표지)은 오른쪽에 혼자, 이후 짝수 쪽 왼쪽·홀수 쪽 오른쪽
+function applySpread() {
+  const d = $('fr').contentDocument; if (!d || !d.head || !d.querySelector('.pagedjs_page')) return;
+  let s = d.getElementById('__spread'); if (!s) { s = d.createElement('style'); s.id = '__spread'; d.head.appendChild(s); }
+  const on = $('spread').checked, W = 2 * (parseFloat(getComputedStyle(d.querySelector('.pagedjs_page')).width) || 710) + 40;
+  const z = on ? Math.min(1, ($('fr').clientWidth - 30) / W) : 1;
+  const bad = lastTurns.map(x => `.pagedjs_page[data-page-number="${x.page}"]`).join(',');
+  s.textContent = on ? `html,body{background:#5b6270!important}body{zoom:${z.toFixed(3)}}.pagedjs_pages{display:grid!important;grid-template-columns:repeat(2,max-content);justify-content:center;row-gap:12mm;padding:10mm 0}.pagedjs_page{margin:0!important;background:#fff;position:relative;box-shadow:0 2px 8px rgba(0,0,0,.35)}.pagedjs_first_page{grid-column:2}.pagedjs_right_page::after{content:'';position:absolute;right:0;bottom:0;width:3mm;height:22mm;background:#ff8a65}.pagedjs_page::before{content:attr(data-page-number);position:absolute;top:-6mm;left:0;right:0;text-align:center;color:#e3e6ec;font:9pt sans-serif}${bad ? bad + '{outline:3px solid #e53935;outline-offset:-3px}' : ''}`
+    : (bad ? bad + '{outline:3px solid #e53935;outline-offset:-3px}' : '');
+}
+$('spread').onchange = applySpread;
+document.addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (!g) return; const p = $('fr').contentDocument?.querySelector(`.pagedjs_page[data-page-number="${g.dataset.goto}"]`); if (p) { $('fr').scrollIntoView({ behavior: 'smooth', block: 'start' }); p.scrollIntoView({ block: 'center' }); } });
 const baseState = () => ({ order: Object.fromEntries(pkgRow.package.chapters.map(c => [c.id, c.blocks.map((_, i) => i)])), sizeCls: {} });
 const chapterOf = no => pkgRow.package.chapters.find(c => c.blocks.some(b => b.fig === no));
 async function rerender(note) {
   running = true; $('rmsg').textContent = '다시 쪽을 나누는 중…';
   try {
     const m = await LayoutEngine.render(LayoutEngine.buildHtml(pkgRow.package, opts(), lastState), $('fr'));
-    showRows(LayoutEngine.evaluate(pkgRow.package, m)); $('print').disabled = false;
+    showRows(LayoutEngine.evaluate(pkgRow.package, m)); showTurns(LayoutEngine.turnReport(m)); $('print').disabled = false;
     $('rmsg').textContent = `${m.pages}쪽` + (note ? ' · ' + note : '');
   } catch (err) { $('rmsg').textContent = '쪽 나누기 실패: ' + err.message; }
   running = false;
@@ -161,13 +188,14 @@ $('run').onclick = async () => {
   if (running) return; running = true; ['run', 'prev', 'save'].forEach(id => $(id).disabled = true);
   const pkg = pkgRow.package, nfig = pkg.chapters.reduce((s, c) => s + c.blocks.filter(b => b.fig).length, 0), t0 = Date.now(); const done = new Set();
   try {
-    const r = await LayoutEngine.optimize(pkg, opts(), $('fr'), p => { done.add(p.figure); $('bar').style.width = Math.round(done.size / nfig * 100) + '%'; $('rmsg').textContent = `그림 ${p.figure} 배치 시험 중 · 쪽 나누기 ${p.trials}회 · ${Math.round((Date.now() - t0) / 1000)}초`; }, pins);
+    const r = await LayoutEngine.optimize(pkg, opts(), $('fr'), p => { done.add(p.figure); $('bar').style.width = Math.min(100, Math.round(done.size / nfig * 100)) + '%'; $('rmsg').textContent = `그림 ${p.figure} 배치 시험 중 · 쪽 나누기 ${p.trials}회 · ${Math.round((Date.now() - t0) / 1000)}초`; }, pins);
     const secs = Math.round((Date.now() - t0) / 1000); $('bar').style.width = '100%';
-    lastState = r.state; const sum = showRows(r.final, r.report);
+    lastState = r.state; const sum = showRows(r.final, r.report); sum['넘김 문제'] = r.turns.filter(x => x.turn).length; sum['펼침면 안 끊김'] = r.turns.filter(x => !x.turn).length; if (r.track?.length) sum['줄 조정 문단'] = r.track.length;
     $('rmsg').textContent = `완료: ${r.pages}쪽 · 쪽 나누기 ${r.trials}회 · ${secs}초. 실제 그림으로 미리보기를 만드는 중…`;
-    await LayoutEngine.render(LayoutEngine.buildHtml(pkg, opts(), r.state), $('fr'));   // 측정은 빈 그림으로 했으니 실제 그림으로 다시 그림
+    const mr = await LayoutEngine.render(LayoutEngine.buildHtml(pkg, opts(), r.state), $('fr'));   // 측정은 빈 그림으로 했으니 실제 그림으로 다시 그림
+    showTurns(LayoutEngine.turnReport(mr));
     $('rmsg').textContent = `완료: ${r.pages}쪽 · 쪽 나누기 ${r.trials}회 · ${secs}초. 미리보기에 최종 배치가 나와 있습니다.`;
-    await sb.from('layout_runs').insert({ book_id: cur, package_version: pkgRow.version, settings: { template: $('tpl').value, size: $('size').value, theme: $('theme').value }, pages: r.pages, trials: r.trials, seconds: secs, summary: sum, figures: r.final.map(f => ({ ...f, ...(r.report.find(x => x.figure === f.figure) || {}) })), state: r.state, engine: 'layoutengine ' + LayoutEngine.version + ' / pagedjs 0.4.3', run_by: uid });
+    await sb.from('layout_runs').insert({ book_id: cur, package_version: pkgRow.version, settings: { template: $('tpl').value, size: $('size').value, theme: $('theme').value }, pages: r.pages, trials: r.trials, seconds: secs, summary: sum, figures: r.final.map(f => ({ ...f, ...(r.report.find(x => x.figure === f.figure) || {}) })), state: { ...r.state, turns: r.turns }, engine: 'layoutengine ' + LayoutEngine.version + ' / pagedjs 0.4.3', run_by: uid });
     $('print').disabled = false; await loadRuns();
   } catch (e) { $('rmsg').textContent = '계산하지 못했습니다: ' + e.message; }
   running = false; ['run', 'prev', 'save'].forEach(id => $(id).disabled = false);
@@ -177,10 +205,10 @@ $('prev').onclick = async () => {
   if (!lastState && Object.keys(pins).length) { lastState = baseState(); for (const [no, pin] of Object.entries(pins)) { const ch = chapterOf(no); if (!ch) continue; lastState.order[ch.id] = LayoutEngine.applyPin(lastState.order[ch.id], ch, no, pin); if (pin.size) lastState.sizeCls[no] = pin.size; } }
   try { const m = await LayoutEngine.render(LayoutEngine.buildHtml(pkgRow.package, opts(), lastState || {}), $('fr'));
     const final = pkgRow.package.chapters.flatMap(c => c.blocks.filter(b => b.fig).map(b => ({ figure: b.fig, ...LayoutEngine.scoreFig(b.fig, m)[1] })));
-    showRows(final, []); $('rmsg').textContent = `${m.pages}쪽 (${lastState ? '계산·고정한 배치' : '기본 배치: 그림은 첫 인용 문단 뒤'})`; $('print').disabled = false;
+    showRows(final, []); showTurns(LayoutEngine.turnReport(m)); $('rmsg').textContent = `${m.pages}쪽 (${lastState ? '계산·고정한 배치' : '기본 배치: 그림은 첫 인용 문단 뒤'})`; $('print').disabled = false;
   } catch (e) { $('rmsg').textContent = '미리보기 실패: ' + e.message; }
 };
-$('print').onclick = () => $('fr').contentWindow.print();
+$('print').onclick = () => { const s = $('fr').contentDocument?.getElementById('__spread'); const keep = s?.textContent; if (s) s.textContent = ''; $('fr').contentWindow.print(); if (s) s.textContent = keep; };
 $('save').onclick = async () => {
   const row = { book_id: cur, template: $('tpl').value, size: $('size').value, theme: $('theme').value, memo: $('tpl').value === '학습서' ? 'outer' : 'none', updated_by: uid, updated_at: new Date().toISOString() };
   const { error } = await sb.from('book_layouts').upsert(row); $('rmsg').textContent = error ? '저장 실패: ' + error.message : '설정을 저장했습니다.';
