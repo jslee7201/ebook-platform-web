@@ -1,0 +1,11 @@
+.g{max-width:860px}
+.g h2{margin-top:6px}
+.g ol,.g ul{margin:0;padding-left:1.3em;display:grid;gap:6px}
+.ex{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.ex>div{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--bg)}
+.ex b:global(.ok){color:var(--ok)}.ex b:global(.no){color:var(--bad)}
+.ck li{list-style:none;margin-left:-1.3em}
+.ck input{margin-right:.5em}
+.g code{background:var(--accent-soft);padding:0 4px;border-radius:4px}
+.head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+@media print{.printBtn{display:none}.g :global(.card){break-inside:avoid;border:0;padding:0}}

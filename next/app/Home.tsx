@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
-import { LEGACY, NUM, STAGES, hrefOf, type Stage, type StageItem } from '@/lib/stages';
+import { NUM, STAGES, hrefOf, type Stage, type StageItem } from '@/lib/stages';
 import { useAuth } from '@/components/AuthProvider';
 
 type Badge = { n?: number; label: string; warn?: boolean; ok?: boolean; todo?: string; count?: string } | null;
@@ -98,7 +98,7 @@ function Dashboard() {
               </li>
             ))}
         </ul>
-        <p className="note" style={{ margin: 0 }}>저자에게는 로그인 없이 열리는 <a href={`${LEGACY}author-guide.html`}>저자 원고 작성 가이드</a>를 보내 주세요.</p>
+        <p className="note" style={{ margin: 0 }}>저자에게는 로그인 없이 열리는 <Link href="/author-guide">저자 원고 작성 가이드</Link>를 보내 주세요.</p>
       </section>
     </section>
   );

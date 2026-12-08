@@ -34,9 +34,10 @@ Windows에서만 WASM 컴파일러(`@next/swc-wasm-nodejs`)와 webpack으로 실
    아직 옮기지 않은 화면은 기존 사이트로 연결됩니다(주소가 달라 그쪽에서 한 번 더 로그인해야 함).
 3. 기존 화면과 결과가 같은지 확인합니다.
 
-조판 엔진(`layoutengine.js`), 패키지 생성(`pkgbuild.js`), 변환 도구(docx·hwpx·pdf)는 화면과 따로 있는 부품이라 거의 그대로 가져다 씁니다.
+PDF 변환(`pdfconvert.js`), HWPX·DOCX 변환(`hwpx.js`·`docx.js`), 편집 지시문 감지(`notesplit.js`), 조판 엔진(`layoutengine.js`), 패키지 생성(`pkgbuild.js`), 챗봇(`chatbot.js`), 낭독문(`narrate.js`)은 `lib/engine/`에 모듈로 옮겼습니다. 기존 사이트를 닫을 때까지 `web/`의 원본과 같이 고칩니다.
+
 
 | 상태 | 화면 |
 |---|---|
-| 완료 | 홈(로그인·승인 대기·제작 흐름·지금 할 일), 공용 용어집 |
-| 다음 | manuscripts → … → layout(마지막) |
+| 완료 | 메뉴 화면 16개 전부(원고 접수 4, 편집 4, 검수 2, 조판 1, 출간 5) + 홈 + 저자 원고 작성 가이드(로그인 없이 열림) |
+| 남김 | `v.html`(책에 인쇄된 QR이 여는 페이지): 인쇄된 주소가 GitHub Pages라서 기존 사이트에 그대로 둡니다. 영상 QR 화면·패키지의 QR 이미지(`qr/`)도 기존 사이트 것을 씁니다. |

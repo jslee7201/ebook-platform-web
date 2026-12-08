@@ -1,0 +1,14 @@
+.chat{display:grid;gap:8px;max-height:520px;overflow:auto;padding:4px}
+.m{padding:10px 12px;border-radius:10px;white-space:pre-wrap;max-width:92%;border:1px solid var(--line);overflow-wrap:anywhere}
+.m.u{justify-self:end;background:var(--accent-soft);border-color:transparent}
+.m.b{justify-self:start;background:var(--surface)}
+.m.urgent{border-color:var(--bad);background:var(--bad-soft)}
+.m.clinical{border-color:var(--warn);background:var(--warn-soft)}
+.m.out_of_book_medical,.m.out_of_book{background:var(--bg)}
+.m .meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;white-space:normal}
+.m .src{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;white-space:normal}
+.r-answered{background:var(--ok-soft);color:var(--ok)} .r-urgent{background:var(--bad-soft);color:var(--bad)}
+.r-clinical{background:var(--warn-soft);color:var(--warn)} .r-out_of_book_medical,.r-out_of_book{background:var(--accent-soft);color:var(--accent)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:20px}
+table.cm{min-width:0} table.cm td,table.cm th{text-align:center;padding:6px 8px} table.cm td.hit{font-weight:600;color:var(--ok)} table.cm td.miss{color:var(--bad);font-weight:600}
+.pol textarea{min-height:90px}

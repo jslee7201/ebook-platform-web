@@ -1,0 +1,8 @@
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s}
+.pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}
+.pg{border:1px solid var(--line);border-radius:6px;padding:4px 6px;font-size:12px;text-align:center}
+.ok{background:var(--ok-soft);color:var(--ok)}
+.bad{background:var(--bad-soft);color:var(--bad)}
+.ocr{background:var(--accent-soft);color:var(--accent)}
+.sample{white-space:pre-wrap;max-height:220px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin:0;font-size:13px}

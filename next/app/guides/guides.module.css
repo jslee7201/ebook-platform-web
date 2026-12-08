@@ -1,0 +1,5 @@
+.md h1{font-size:20px}.md h2{font-size:16px}.md p,.md li{margin:.3em 0}.md blockquote{margin:.5em 0;padding:.4em .8em;border-left:3px solid var(--line);color:var(--muted)}
+.vers{display:flex;flex-wrap:wrap;gap:6px}
+.viol{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.viol li{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.viol mark{background:var(--warn-soft);color:var(--warn);padding:0 2px;border-radius:3px}
