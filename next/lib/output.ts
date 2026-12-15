@@ -53,8 +53,12 @@ const F = ':root .book .fm';
 const FRONT_CSS =
   plainPage('front') + plainPage('halftitle') +
   '.book>.fm,.book>.ecover{page:front;break-after:page}' +
-  '.book>div:empty{page:front}' +   // 끝에 보충한 빈 쪽(pad)도 머리·쪽 번호 없음
-  '.book>.cover{page:halftitle;break-before:right;counter-reset:page 1}' +
+  '.book>.cover{page:halftitle;break-before:right}' +
+  // 쪽 번호: 요소의 counter-reset은 Chrome에서 다음 쪽으로 이어지지 않음 → 앞부분 쪽과 반표제지 앞 빈 쪽은 세지 않음
+  // → 반표제지 = 1, 본문 첫 장 = 2 (본문만 그린 미리보기와 같음)
+  '.pagedjs_page.pagedjs_front_page,.pagedjs_page.pagedjs_blank_page:has(+ .pagedjs_halftitle_page){counter-increment:none!important}' +
+  // 반표제지 앞에 Paged.js가 넣은 빈 쪽에는 MEMO 칸·쪽 번호를 숨김(본문 안의 빈 쪽은 그대로)
+  '.pagedjs_page.pagedjs_blank_page:has(+ .pagedjs_halftitle_page) .pagedjs_margin{visibility:hidden}' +
   '.book>.cover p{visibility:hidden}' +   // 반표제지: 제목만 보이게(자리는 그대로 → 한 쪽 유지)
   `${F} p,:root .book .ecover p{text-indent:0;text-align:center}` +
   `:root .book .ecover,${F}-title{text-align:center;padding-top:35mm}` +
@@ -71,12 +75,15 @@ const FRONT_CSS =
   `${F} .toc-t{flex:1}${F} .toc-1{font-weight:700;margin-top:.7em}${F} .toc-2{padding-left:1.5em}`;
 
 /** 출력 문서: (e-book이면 표지) + 앞부분 + 본문 + (인쇄용이면 재단 여백·재단선·끝 빈 쪽) */
-export function buildOutputHtml(bodyHtml: string, o: { mode: OutputMode; book: BookInfo; headings: Heading[]; bleedMm: number; padBlank: number; ebookCover?: string }): string {
+export function buildOutputHtml(bodyHtml: string, o: { mode: OutputMode; book: BookInfo; headings: Heading[]; sizeMm: { w: number; h: number }; bleedMm: number; padBlank: number; ebookCover?: string }): string {
   const print = o.mode === 'print';
-  const css = FRONT_CSS + (print ? `@page{bleed:${o.bleedMm}mm;marks:crop}` : '');
+  // Paged.js 0.4.3은 bleed를 size와 같은 @page 규칙에 둘 때만 적용함. 빈 쪽은 인라인 style이 아니라 스타일시트 규칙으로만 나뉨
+  const css = FRONT_CSS + (print ? `@page{size:${o.sizeMm.w}mm ${o.sizeMm.h}mm;bleed:${o.bleedMm}mm;marks:crop}.pad-blank{break-before:page}` : '');
   const front = (print ? '' : o.ebookCover || '') + frontMatterHtml(o.book, o.headings);
-  const pad = print ? '<div class="pad-blank" style="break-before:page"></div>'.repeat(Math.max(0, o.padBlank | 0)) : '';
-  let h = bodyHtml.replace(/<main class="book[^"]*">/, m => m + front);
+  const pad = print ? '<div class="pad-blank">&nbsp;</div>'.repeat(Math.max(0, o.padBlank | 0)) : '';
+  const re = /<main class="book[^"]*">/;
+  if (!re.test(bodyHtml)) throw new Error('출력 문서를 만들 수 없습니다: 본문 HTML에서 <main class="book…"> not found');
+  let h = bodyHtml.replace(re, m => m + front);
   const e = h.lastIndexOf('</main>');
   if (e >= 0) h = h.slice(0, e) + pad + h.slice(e);
   const s = h.indexOf('</head>');
@@ -96,7 +103,9 @@ export function layoutKey(s: { tpl: string; size: string; theme: string; pins: o
 }
 
 /** 인쇄용 쪽수 요약. body = 총 쪽 - 앞부분 - 보충 빈 쪽, ok = 미리보기 본문 쪽수와 같은지 */
-export function printSummary(r: { total: number; front: number; pad: number; bodyPreview: number }) {
-  const body = r.total - r.front - r.pad;
-  return { front: r.front, body, pad: r.pad, total: r.total, ok: body === r.bodyPreview, text: `앞부분 ${r.front}쪽 + 본문 ${body}쪽 + 빈 쪽 ${r.pad}쪽 = 총 ${r.total}쪽` };
+export function printSummary(r: { total: number; front: number; pad: number; bodyPreview: number; unit?: number }) {
+  const body = r.total - r.front - r.pad, unit = r.unit && r.unit > 1 ? r.unit : 1;
+  const unitOk = r.total % unit === 0;
+  return { front: r.front, body, pad: r.pad, total: r.total, ok: body === r.bodyPreview, unitOk,
+    text: `앞부분 ${r.front}쪽 + 본문 ${body}쪽 + 빈 쪽 ${r.pad}쪽 = 총 ${r.total}쪽` + (unitOk ? '' : ` (총 쪽수가 ${unit}쪽 단위가 아닙니다. 빈 쪽 보충이 제대로 되지 않았습니다)`) };
 }

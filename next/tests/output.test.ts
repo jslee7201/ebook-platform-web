@@ -19,10 +19,10 @@ test('essayPkg: same object unless essay, css appended for essay', () => {
 });
 
 const body = '<!doctype html><html><head><style>x{}</style></head><body><main class="book memo"><section class="cover"><h1>T</h1></section><article class="chapter"></article></main></body></html>';
-const base = { book: { title: 'T', lang: 'ko' as const }, headings: [], bleedMm: 3, padBlank: 0 };
-test('print has bleed and crop marks', () => { const h = buildOutputHtml(body, { ...base, mode: 'print' }); assert.ok(h.includes('bleed:3mm')); assert.ok(h.includes('marks:crop')); assert.ok(h.indexOf('fm-title') < h.indexOf('class="cover"')); });
+const base = { book: { title: 'T', lang: 'ko' as const }, headings: [], sizeMm: { w: 188, h: 257 }, bleedMm: 3, padBlank: 0 };
+test('print has bleed and crop marks', () => { const h = buildOutputHtml(body, { ...base, mode: 'print' }); assert.ok(h.includes('bleed:3mm')); assert.ok(h.includes('marks:crop')); assert.ok(h.includes('@page{size:188mm 257mm;bleed:3mm;marks:crop}')); assert.ok(h.indexOf('fm-title') < h.indexOf('class="cover"')); });
 test('ebook has no bleed', () => { const h = buildOutputHtml(body, { ...base, mode: 'ebook', ebookCover: '<section class="ecover"></section>' }); assert.ok(!h.includes('bleed:')); assert.ok(h.indexOf('ecover') < h.indexOf('fm-title')); });
-test('pad blanks', () => assert.equal(buildOutputHtml(body, { ...base, mode: 'print', padBlank: 3 }).split('pad-blank').length - 1, 3));
+test('pad blanks', () => { const h = buildOutputHtml(body, { ...base, mode: 'print', padBlank: 3 }); assert.equal(h.split('<div class="pad-blank">&nbsp;</div>').length - 1, 3); assert.ok(h.includes('.pad-blank{break-before:page}')); });
 test('layoutKey stable', () => assert.equal(layoutKey({ tpl: '일반', size: 'b5', theme: 'medical', pins: { a: 1, b: 2 }, pkgVersion: 6, bookId: 'x' }), layoutKey({ bookId: 'x', pkgVersion: 6, pins: { b: 2, a: 1 }, theme: 'medical', size: 'b5', tpl: '일반' })));
 test('layoutKey changes', () => assert.notEqual(layoutKey({ tpl: '일반', size: 'b5', theme: 'medical', pins: {}, pkgVersion: 6, bookId: 'x' }), layoutKey({ tpl: '일반', size: 'shin', theme: 'medical', pins: {}, pkgVersion: 6, bookId: 'x' })));
 
@@ -35,16 +35,22 @@ test('output: body untouched, front matter right after <main>, halftitle css, pa
   const h = buildOutputHtml(body, { ...base, mode: 'print', padBlank: 1 });
   assert.ok(h.includes('<main class="book memo"><section class="fm fm-title"'));
   assert.ok(h.includes('<section class="cover"><h1>T</h1></section><article class="chapter"></article>'));
-  assert.ok(/\.cover\{[^}]*page:halftitle[^}]*break-before:right[^}]*counter-reset:page 1/.test(h));
+  assert.ok(/\.cover\{[^}]*page:halftitle[^}]*break-before:right/.test(h));
+  assert.ok(!h.includes('counter-reset'));
+  assert.ok(h.includes('.pagedjs_page.pagedjs_front_page,.pagedjs_page.pagedjs_blank_page:has(+ .pagedjs_halftitle_page){counter-increment:none!important}'));
+  assert.ok(h.includes('.pagedjs_page.pagedjs_blank_page:has(+ .pagedjs_halftitle_page) .pagedjs_margin{visibility:hidden}'));
   assert.ok(h.includes('@page front') && h.includes('@page halftitle'));
-  assert.ok(h.indexOf('pad-blank') > h.indexOf('class="chapter"') && h.indexOf('pad-blank') < h.indexOf('</main>'));
+  assert.ok(h.indexOf('<div class="pad-blank"') > h.indexOf('class="chapter"') && h.indexOf('<div class="pad-blank"') < h.indexOf('</main>'));
   assert.ok(h.indexOf('x{}') < h.indexOf('@page front'));
 });
 test('ebook: no marks, no pad blanks even if asked', () => {
   const h = buildOutputHtml(body, { ...base, mode: 'ebook', padBlank: 2 });
-  assert.ok(!h.includes('marks:')); assert.ok(!h.includes('pad-blank"'));
+  assert.ok(!h.includes('marks:')); assert.ok(!h.includes('pad-blank')); assert.ok(!h.includes('size:188mm'));
 });
+test('missing <main class="book"> throws', () => assert.throws(() => buildOutputHtml('<html><head></head><body></body></html>', { ...base, mode: 'print' }), /not found/));
 test('printSummary', () => {
-  assert.deepEqual(printSummary({ total: 20, front: 4, pad: 0, bodyPreview: 16 }), { front: 4, body: 16, pad: 0, total: 20, ok: true, text: '앞부분 4쪽 + 본문 16쪽 + 빈 쪽 0쪽 = 총 20쪽' });
+  assert.deepEqual(printSummary({ total: 20, front: 4, pad: 0, bodyPreview: 16, unit: 2 }), { front: 4, body: 16, pad: 0, total: 20, ok: true, unitOk: true, text: '앞부분 4쪽 + 본문 16쪽 + 빈 쪽 0쪽 = 총 20쪽' });
+  const bad = printSummary({ total: 21, front: 4, pad: 1, bodyPreview: 16, unit: 2 });
+  assert.equal(bad.unitOk, false); assert.ok(bad.text.includes('2쪽 단위가 아닙니다'));
   assert.equal(printSummary({ total: 22, front: 4, pad: 1, bodyPreview: 16 }).ok, false);
 });

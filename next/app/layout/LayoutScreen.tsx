@@ -289,7 +289,9 @@ export function LayoutScreen() {
     if (!rendered || stale || running || !fr || !curBook || outMode === 'cover') return;
     const pod = { ...POD_DEFAULTS, ...(curBook.pod || {}) };
     const book: BookInfo = { title: curBook.title, subtitle: curBook.cover?.subtitle || '', author_line: curBook.author_line || '', imprint: pkg?.imprint || '', isbn: curBook.isbn || '', colophon: curBook.colophon || {}, lang: (curBook.language || pkg?.lang) === 'en' ? 'en' : 'ko' };
-    const o = { book, headings: rendered.headings, bleedMm: Number(pod.bleed_mm) || 0 };
+    const z = pkg?.sizes?.[size];
+    if (!z) { setOmsg(`판형(${size}) 크기를 패키지에서 찾지 못했습니다.`); return; }
+    const o = { book, headings: rendered.headings, sizeMm: { w: z.w, h: z.h }, bleedMm: Number(pod.bleed_mm) || 0 };
     setRunning(true); setOmsg('출력 문서를 그리는 중…');
     try {
       if (outMode === 'ebook') {
@@ -297,9 +299,9 @@ export function LayoutScreen() {
         setOmsg(`PDF e-book: 표지·앞부분 ${countFrontPages(fr.contentDocument!)}쪽 + 본문 ${rendered.pages}쪽 = 총 ${m.pages}쪽 (재단선 없음). 인쇄 창에서 'PDF로 저장'을 고르세요. ${OUT_BACK}`);
       } else {
         let m = await LayoutEngine.render(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'print', padBlank: 0 }), fr);
-        const k = padPages(m.pages, Number(pod.pad_unit) || 2);
+        const unit = Number(pod.pad_unit) || 2, k = padPages(m.pages, unit);
         if (k) m = await LayoutEngine.render(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'print', padBlank: k }), fr);
-        const s = printSummary({ total: m.pages, front: countFrontPages(fr.contentDocument!), pad: k, bodyPreview: rendered.pages });
+        const s = printSummary({ total: m.pages, front: countFrontPages(fr.contentDocument!), pad: k, bodyPreview: rendered.pages, unit });
         setRendered(r => r && { ...r, totalPrint: s.total });
         setOmsg(`인쇄용(POD): ${s.text}` + (s.ok ? '' : ` — 본문 쪽수가 미리보기(${rendered.pages}쪽)와 다릅니다. 확인해 주세요.`) + ` 인쇄 창에서 'PDF로 저장'을 고르세요(재단 여백 ${o.bleedMm}mm·재단선 포함). ${OUT_BACK}`);
       }
