@@ -9,8 +9,9 @@ import { LayoutEngine as LE0 } from '@/lib/engine/layoutengine';
 import { PkgBuild as PB0 } from '@/lib/engine/pkgbuild';
 import { BOOK_KINDS, defaultsFor, POD_DEFAULTS, type OutputKind } from '@/lib/profiles';
 import { decorate, essayPkg, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS } from '@/lib/output';
-import { collectHeadings, countFrontPages, ebookCoverPlaceholder, type BookInfo, type Heading } from '@/lib/frontmatter';
-import { padPages } from '@/lib/pod';
+import { collectHeadings, countFrontPages, type BookInfo, type Heading } from '@/lib/frontmatter';
+import { padPages, spineMm, coverGeometry } from '@/lib/pod';
+import { buildCoverHtml, ebookCoverHtml, type CoverInfo } from '@/lib/cover';
 import css from './layout.module.css';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -32,6 +33,9 @@ const LayoutEngine: any = LE0;
 const PkgBuild: any = PB0;
 const KIND_NAME: Record<string, string> = Object.fromEntries(BOOK_KINDS.map(k => [k.key, k.name]));
 const THEME_NAME: Record<string, string> = { medical: '메디컬', classic: '클래식', modern: '모던', health: '헬스', essay: '에세이' };
+const COVER_NEED = '먼저 인쇄용 출력을 만들어 쪽수를 정해 주세요';
+const SPINE_NOTE = '책등이 6mm 미만이라 책등 글자를 넣지 않았습니다';
+const MONO_NOTE = '흑백 인쇄 설정 — 표지는 보통 컬러이니 인쇄소와 확인';
 const OUT_BACK = "미리보기 창은 지금 출력 문서입니다. '현재 배치로 미리보기'를 누르면 본문만으로 돌아옵니다.";
 
 export function LayoutScreen() {
@@ -147,6 +151,14 @@ export function LayoutScreen() {
   const keyOf = (pn: Record<string, any>) => layoutKey({ tpl, size, theme, pins: pn, pkgVersion: pkgRow?.version ?? null, bookId: cur });
   const curKey = keyOf(pins);
   const stale = !!rendered && rendered.key !== curKey;
+  // 표지 펼침면 계산: 이 미리보기 조건으로 만든 인쇄용 출력의 총 쪽수가 있을 때만
+  const coverCalc = (() => {
+    const z = pkg?.sizes?.[size];
+    if (!rendered?.totalPrint || stale || !z || !curBook) return null;
+    const pod = { ...POD_DEFAULTS, ...(curBook.pod || {}) }, paper = Number(pod.paper_mm) || 0;
+    const s = spineMm(rendered.totalPrint, paper), g = coverGeometry({ w: z.w, h: z.h }, s, Number(pod.bleed_mm) || 0);
+    return { g, mono: pod.color === 'mono', text: `총 ${rendered.totalPrint}쪽 × 종이 ${paper}mm ÷ 2 = 책등 ${s}mm, 표지 ${g.widthMm}×${g.heightMm}mm` };
+  })();
 
   // ---------- 펼침면 미리보기 ----------
   // 첫 쪽(표지)은 오른쪽에 혼자, 이후 짝수 쪽 왼쪽·홀수 쪽 오른쪽. 오른쪽 쪽 끝 주황 띠 = 넘김, 빨간 테두리 = 문제 자리
@@ -295,18 +307,35 @@ export function LayoutScreen() {
     }
     return m;
   }
+  // 앞표지 그림(책 정보에서 올린 것): 출력할 때만 서명 주소를 받음
+  async function frontImageUrl(): Promise<string> {
+    const path = curBook?.cover?.front_image_path;
+    if (!path) return '';
+    const { data, error } = await sb.storage.from('figure-images').createSignedUrl(path, 3600);
+    if (error || !data?.signedUrl) throw new Error('앞표지 그림 주소를 받지 못했습니다' + (error ? ': ' + error.message : ''));
+    return data.signedUrl;
+  }
   async function makeOutput() {
     const fr = frRef.current;
-    if (!rendered || stale || running || !fr || !curBook || outMode === 'cover') return;
+    if (!rendered || stale || running || !fr || !curBook) return;
     const pod = { ...POD_DEFAULTS, ...(curBook.pod || {}) };
     const book: BookInfo = { title: curBook.title, subtitle: curBook.cover?.subtitle || '', author_line: curBook.author_line || '', imprint: pkg?.imprint || '', isbn: curBook.isbn || '', colophon: curBook.colophon || {}, lang: (curBook.language || pkg?.lang) === 'en' ? 'en' : 'ko' };
     const z = pkg?.sizes?.[size];
     if (!z) { setOmsg(`판형(${size}) 크기를 패키지에서 찾지 못했습니다.`); return; }
+    if (outMode === 'cover' && !coverCalc) { setOmsg(COVER_NEED); return; }
     const o = { book, headings: rendered.headings, sizeMm: { w: z.w, h: z.h }, bleedMm: Number(pod.bleed_mm) || 0 };
+    const coverInfo = async (): Promise<CoverInfo> => ({ ...book, back_text: curBook.cover?.back_text || '', accent: curBook.cover?.accent || '', imageUrl: await frontImageUrl() });
     setRunning(true); setOmsg('출력 문서를 그리는 중…');
     try {
-      if (outMode === 'ebook') {
-        const m = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'ebook', padBlank: 0, ebookCover: ebookCoverPlaceholder(book) }), fr);
+      if (outMode === 'cover') {
+        const ci = coverCalc as NonNullable<typeof coverCalc>;
+        const { html, spineText } = buildCoverHtml(await coverInfo(), ci.g, pkg?.font_link || '');
+        const m = await LayoutEngine.render(html, fr);
+        setOmsg(`표지 펼침면: ${ci.text}.` + (m.pages === 1 ? '' : ` — 표지가 ${m.pages}쪽으로 나뉘었습니다(1쪽이어야 함). 확인해 주세요.`) +
+          (spineText ? '' : ` ${SPINE_NOTE}.`) + (ci.mono ? ` ${MONO_NOTE}.` : '') +
+          ` 바코드는 넣지 않았습니다(인쇄소·ISBN 기관 바코드 사용). 인쇄 창에서 'PDF로 저장'을 고르세요(용지 크기는 표지 크기 그대로). ${OUT_BACK}`);
+      } else if (outMode === 'ebook') {
+        const m = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'ebook', padBlank: 0, ebookCover: ebookCoverHtml(await coverInfo()) }), fr);
         setOmsg(`PDF e-book: 표지·앞부분 ${countFrontPages(fr.contentDocument!)}쪽 + 본문 ${rendered.pages}쪽 = 총 ${m.pages}쪽 (재단선 없음). 인쇄 창에서 'PDF로 저장'을 고르세요. ${OUT_BACK}`);
       } else {
         let m = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'print', padBlank: 0 }), fr);
@@ -479,11 +508,19 @@ export function LayoutScreen() {
             <select id="out" value={outMode} onChange={e => setOutMode(e.target.value as OutputKind)}>
               <option value="print">인쇄용 POD 본문 PDF</option>
               <option value="ebook">PDF e-book</option>
-              <option value="cover" disabled>표지 펼침면 (준비 중)</option>
+              <option value="cover">표지 펼침면</option>
             </select>
-            <button className="btn" type="button" disabled={!rendered || stale || running || outMode === 'cover'} onClick={makeOutput}>출력 만들기</button>
+            <button className="btn" type="button" disabled={!rendered || stale || running || (outMode === 'cover' && !coverCalc)} onClick={makeOutput}>출력 만들기</button>
             {!rendered && <span className="note">먼저 미리보기를 그려 주세요(그림 배치 계산 또는 현재 배치로 미리보기).</span>}
+            {rendered && !stale && outMode === 'cover' && !coverCalc && <span className="note">{COVER_NEED}</span>}
           </div>
+          {outMode === 'cover' && coverCalc && (
+            <div className="note">
+              {coverCalc.text}
+              {coverCalc.g.spineMm < 6 && <><br />{SPINE_NOTE}</>}
+              {coverCalc.mono && <><br />{MONO_NOTE}</>}
+            </div>
+          )}
           {stale && <div className="msg bad">설정이 바뀌었습니다. 미리보기를 다시 그려 주세요</div>}
           {omsg && <div className="note" aria-live="polite">{omsg}</div>}
           <div className={css.prog} aria-hidden="true"><i style={{ width: bar + '%' }} /></div>

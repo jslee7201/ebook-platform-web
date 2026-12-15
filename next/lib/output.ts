@@ -52,14 +52,14 @@ const plainPage = (name: string) => ['', ':left', ':right'].map(s => `@page ${na
 const F = ':root .book .fm';
 const FRONT_CSS =
   plainPage('front') + plainPage('halftitle') +
-  '.book>.fm,.book>.ecover{page:front;break-after:page}' +
+  '.book>.fm{page:front;break-after:page}' +
   '.book>.cover{page:halftitle;break-before:right}' +
   '.book>.cover p{visibility:hidden}' +   // 반표제지: 제목만 보이게(자리는 그대로 → 한 쪽 유지)
-  `${F} p,:root .book .ecover p{text-indent:0;text-align:center}` +
-  `:root .book .ecover,${F}-title{text-align:center;padding-top:35mm}` +
-  `:root .book .ecover .fm-t,${F} .fm-t{font-size:2em;line-height:1.3;margin:0 0 .6em;border:0;background:none;color:inherit}` +
-  `:root .book .ecover .fm-sub,${F} .fm-sub{font-size:1.1em;margin:0 0 3em}` +
-  `:root .book .ecover .fm-imprint,${F} .fm-imprint{margin-top:40mm;font-size:.9em}` +
+  `${F} p{text-indent:0;text-align:center}` +
+  `${F}-title{text-align:center;padding-top:35mm}` +
+  `${F} .fm-t{font-size:2em;line-height:1.3;margin:0 0 .6em;border:0;background:none;color:inherit}` +
+  `${F} .fm-sub{font-size:1.1em;margin:0 0 3em}` +
+  `${F} .fm-imprint{margin-top:40mm;font-size:.9em}` +
   `${F}-colophon{font-size:.8em;padding-top:60mm}` +
   `${F}-colophon p{text-align:left}${F}-colophon .fm-c-title{font-weight:700;font-size:1.2em}` +
   `${F}-colophon dl{display:grid;grid-template-columns:max-content 1fr;gap:.3em 1.2em;margin:1.2em 0}${F}-colophon dt{color:#666}${F}-colophon dd{margin:0}` +
@@ -69,19 +69,34 @@ const FRONT_CSS =
   `${F} .toc a,${F} .toc .toc-a{display:flex;gap:.6em;color:inherit;text-decoration:none}` +
   `${F} .toc-t{flex:1}${F} .toc-1{font-weight:700;margin-top:.7em}${F} .toc-2{padding-left:1.5em}`;
 
+// e-book 앞표지(lib/cover.ts ebookCoverHtml): 이름 있는 쪽 ecover(여백 0·머리 칸 없음)에 판 전체를 채움.
+// 높이는 쪽 높이 - 2px(반올림으로 넘쳐 빈 쪽이 생기지 않게). 앞부분 쪽처럼 쪽 번호를 세지 않음(OUTPUT_POST_CSS)
+const EC = ':root .book .ecover';
+const ecoverCss = (h: number) =>
+  ['', ':left', ':right'].map(s => `@page ecover${s}{margin:0;${NO_BOXES}}`).join('') +
+  `.book>.ecover{page:ecover;break-after:page}` +
+  `${EC}{position:relative;height:calc(${h}mm - 2px);margin:0;padding:0;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;text-align:center;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}` +
+  `${EC} .ec-img{position:absolute;left:0;top:0;width:100%;height:100%;max-width:none;object-fit:cover;margin:0;border:0}` +
+  `${EC} .ec-head{position:relative;margin:${Math.round(h * 0.18)}mm 15mm 0}` +
+  `${EC}.ec-has-img .ec-head,${EC}.ec-has-img .ec-imprint{background:rgba(0,0,0,.45);padding:6mm}` +
+  `${EC} .ec-t{font-family:"Noto Serif KR","Nanum Myeongjo",serif;font-size:2.4em;line-height:1.3;font-weight:700}` +
+  `${EC} .ec-sub{font-size:1.2em;margin-top:5mm;line-height:1.5}` +
+  `${EC} .ec-author{font-size:1.1em;margin-top:14mm}` +
+  `${EC} .ec-imprint{position:relative;margin:0 15mm 15mm;font-size:.9em;letter-spacing:.1em}`;
+
 // 쪽 나누기가 끝난 뒤 iframe 문서에 넣는 CSS (Paged.js는 자기 .pagedjs_* 클래스·:has()를 겨냥한 작성자 규칙을 버리므로
 // buildOutputHtml 안에 넣으면 사라짐). 요소의 counter-reset은 Chrome에서 다음 쪽으로 이어지지 않으므로,
 // 앞부분 쪽과 반표제지 앞 빈 쪽은 세지 않음 → 반표제지 = 1, 본문 첫 장 = 2(본문만 그린 미리보기와 같음).
 // 반표제지 앞 빈 쪽은 MEMO 칸·쪽 번호를 숨김(본문 안의 빈 쪽은 그대로).
 export const OUTPUT_POST_CSS =
-  '.pagedjs_page.pagedjs_front_page,.pagedjs_page.pagedjs_blank_page:has(+ .pagedjs_halftitle_page){counter-increment:none!important}' +
+  '.pagedjs_page.pagedjs_front_page,.pagedjs_page.pagedjs_ecover_page,.pagedjs_page.pagedjs_blank_page:has(+ .pagedjs_halftitle_page){counter-increment:none!important}' +
   '.pagedjs_page.pagedjs_blank_page:has(+ .pagedjs_halftitle_page) .pagedjs_margin{visibility:hidden}';
 
 /** 출력 문서: (e-book이면 표지) + 앞부분 + 본문 + (인쇄용이면 재단 여백·재단선·끝 빈 쪽) */
 export function buildOutputHtml(bodyHtml: string, o: { mode: OutputMode; book: BookInfo; headings: Heading[]; sizeMm: { w: number; h: number }; bleedMm: number; padBlank: number; ebookCover?: string }): string {
   const print = o.mode === 'print';
   // Paged.js 0.4.3은 bleed를 size와 같은 @page 규칙에 둘 때만 적용함. 빈 쪽은 인라인 style이 아니라 스타일시트 규칙으로만 나뉨
-  const css = FRONT_CSS + (print ? `@page{size:${o.sizeMm.w}mm ${o.sizeMm.h}mm;bleed:${o.bleedMm}mm;marks:crop}.pad-blank{break-before:page}` : '');
+  const css = (print ? '' : ecoverCss(o.sizeMm.h)) + FRONT_CSS + (print ? `@page{size:${o.sizeMm.w}mm ${o.sizeMm.h}mm;bleed:${o.bleedMm}mm;marks:crop}.pad-blank{break-before:page}` : '');
   const front = (print ? '' : o.ebookCover || '') + frontMatterHtml(o.book, o.headings);
   const pad = print ? '<div class="pad-blank">&nbsp;</div>'.repeat(Math.max(0, o.padBlank | 0)) : '';
   const re = /<main class="book[^"]*">/;

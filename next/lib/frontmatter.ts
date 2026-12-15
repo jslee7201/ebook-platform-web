@@ -68,14 +68,6 @@ export function frontMatterHtml(b: BookInfo, hs: Heading[]): string {
   return title + colophonHtml(b) + `<section class="fm fm-toc">${tocHtml(hs, b.lang)}</section>`;
 }
 
-/** e-book 앞표지 한 쪽(임시: Task 7의 ebookCoverHtml이 생기기 전까지 속표지와 같은 내용) */
-export function ebookCoverPlaceholder(b: BookInfo): string {
-  return `<section class="ecover"><h1 class="fm-t">${esc(b.title)}</h1>` +
-    (has(b.subtitle) ? `<p class="fm-sub">${esc(b.subtitle)}</p>` : '') +
-    (has(b.author_line) ? `<p class="fm-author">${esc(b.author_line)}</p>` : '') +
-    (has(b.imprint) ? `<p class="fm-imprint">${esc(b.imprint)}</p>` : '') + '</section>';
-}
-
 /** 출력 문서에서 반표제지(section.cover)보다 앞에 있는 쪽 수(e-book 표지·앞부분·Paged.js가 넣은 빈 쪽 포함) */
 export function countFrontPages(doc: Document): number {
   const pages = [...doc.querySelectorAll('.pagedjs_page')];

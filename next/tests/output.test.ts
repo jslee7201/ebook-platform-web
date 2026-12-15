@@ -58,3 +58,10 @@ test('post-render css: page counting rules live outside the output html', () => 
   assert.ok(OUTPUT_POST_CSS.includes('.pagedjs_margin{visibility:hidden}'));
   for (const mode of ['print', 'ebook'] as const) { const h = buildOutputHtml(body, { ...base, mode, padBlank: 2 }); assert.ok(!h.includes(OUTPUT_POST_CSS)); assert.ok(!h.includes('pagedjs_')); }
 });
+test('ebook cover: own page ecover with margin 0 and page-height box; print has none; not counted', () => {
+  const h = buildOutputHtml(body, { ...base, mode: 'ebook', ebookCover: '<section class="ecover"></section>' });
+  assert.ok(h.includes('@page ecover{margin:0;') && h.includes('@page ecover:right{margin:0;') && h.includes('@page ecover:left{margin:0;'));
+  assert.ok(h.includes('.book>.ecover{page:ecover;break-after:page}') && h.includes('height:calc(257mm - 2px)'));
+  assert.ok(!buildOutputHtml(body, { ...base, mode: 'print' }).includes('@page ecover'));
+  assert.ok(OUTPUT_POST_CSS.includes('.pagedjs_ecover_page'));
+});
