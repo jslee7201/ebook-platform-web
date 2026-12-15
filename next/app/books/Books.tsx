@@ -57,6 +57,8 @@ export function Books() {
   const [form, setForm] = useState<Form>(EMPTY);
   const [msg, setMsg] = useState<{ t: string; bad?: boolean }>({ t: '' });
   const [busy, setBusy] = useState(false);
+  const [base, setBase] = useState(JSON.stringify(EMPTY)); // 마지막으로 불러오거나 저장한 값
+  const dirty = sel !== null && JSON.stringify(form) !== base;
 
   const load = useCallback(async () => {
     const [b, f, i] = await Promise.all([
@@ -76,8 +78,15 @@ export function Books() {
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setForm(f => ({ ...f, [k]: e.target.value }));
   const setCol = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setForm(f => ({ ...f, col: { ...f.col, [k]: e.target.value } }));
 
-  function pick(b: Book) { setSel(b.id); setForm(toForm(b)); setMsg({ t: '' }); }
-  function newBook() { setSel('new'); setForm(EMPTY); setMsg({ t: '' }); }
+  const leaveOk = () => !dirty || confirm('저장하지 않은 변경이 있습니다. 버리고 이동할까요?');
+  function pick(b: Book) { if (!leaveOk()) return; const f = toForm(b); setSel(b.id); setForm(f); setBase(JSON.stringify(f)); setMsg({ t: '' }); }
+  function newBook() { if (!leaveOk()) return; setSel('new'); setForm(EMPTY); setBase(JSON.stringify(EMPTY)); setMsg({ t: '' }); }
+  useEffect(() => {
+    if (!dirty) return;
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', h);
+    return () => window.removeEventListener('beforeunload', h);
+  }, [dirty]);
 
   const isbnState = useMemo(() => {
     if (!form.isbn.trim()) return null;
@@ -120,7 +129,8 @@ export function Books() {
     if (error) { setMsg({ t: '저장하지 못했습니다: ' + error.message, bad: true }); return; }
     await load();
     setSel(id);
-    setForm(f => ({ ...f, isbn: row.isbn ?? '' }));
+    const saved = { ...form, isbn: row.isbn ?? '' };
+    setForm(saved); setBase(JSON.stringify(saved));
     setMsg({ t: '저장했습니다.' });
   }
 
