@@ -8,6 +8,7 @@ export type Stage = { no: number; key: string; title: string; sub: string; items
 
 export const STAGES: Stage[] = [
   { no: 1, key: 'intake', title: '원고 접수', sub: '원고를 받아 구조화합니다', items: [
+    { slug: 'books', name: '책 정보', desc: '책 종류·학문 분야·판권·POD 설정', ported: true },
     { slug: 'manuscripts', name: '원고 입력', desc: 'PDF·HWPX 보관, 글자 없는 쪽만 OCR', ported: true },
     { slug: 'convert', name: '변환 확인', desc: 'PDF를 블록으로 바꾸고 쪽마다 확인', ported: true },
     { slug: 'structure', name: '원고 구조 확인', desc: 'HWPX·DOCX 제목 체계 추정·사람 확인', ported: true },
