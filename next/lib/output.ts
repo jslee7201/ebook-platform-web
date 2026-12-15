@@ -4,6 +4,8 @@
 // 두 자리가 달라도 결과가 같도록, 모든 규칙을 html[data-theme=essay]로 시작해
 // 엔진 CSS(:root 변수, .book:not(.memo) 규칙)보다 항상 구체성이 높게 씀 → 순서와 무관하게 이김.
 
+import { frontMatterHtml, type BookInfo, type Heading } from './frontmatter.ts';
+
 const E = 'html[data-theme=essay]';
 
 // 의학·건강 에세이: 본문·제목 명조, 줄 간격 1.75, 장 시작은 본문 높이의 1/3 아래에 큰 제목,
@@ -35,4 +37,66 @@ export function decorate(html: string, o: { theme: string }): string {
 /** optimize(엔진 안에서 buildHtml을 부름)용: essay면 pkg.css 뒤에 ESSAY_CSS를 붙인 사본, 아니면 같은 pkg 그대로 */
 export function essayPkg<T extends { css: string }>(pkg: T, theme: string): T {
   return theme === 'essay' ? { ...pkg, css: pkg.css + ESSAY_CSS } : pkg;
+}
+
+// ---------- 출력 문서(인쇄용·PDF e-book) ----------
+// 본문 미리보기 HTML(엔진 결과 + decorate)에 e-book 표지·앞부분을 <main> 바로 뒤에 넣음. 본문 HTML은 그대로.
+// 앞부분은 이름 있는 쪽 front(머리·쪽 번호·메모 칸 없음). 엔진의 첫 쪽 section.cover는 반표제지 halftitle로 두고
+// 오른쪽 쪽에서 시작 + 쪽 번호 1로 다시 셈 → 앞부분이 홀수 쪽이면 Paged.js가 빈 쪽을 넣어, 본문 쪽 번호·좌우·배치는 미리보기와 같음.
+
+export type OutputMode = 'print' | 'ebook';
+
+const NO_BOXES = ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right', 'left-top', 'right-top']
+  .map(b => `@${b}{content:none;border:0;background:none}`).join('');
+const plainPage = (name: string) => ['', ':left', ':right'].map(s => `@page ${name}${s}{${NO_BOXES}}`).join('');
+const F = ':root .book .fm';
+const FRONT_CSS =
+  plainPage('front') + plainPage('halftitle') +
+  '.book>.fm,.book>.ecover{page:front;break-after:page}' +
+  '.book>div:empty{page:front}' +   // 끝에 보충한 빈 쪽(pad)도 머리·쪽 번호 없음
+  '.book>.cover{page:halftitle;break-before:right;counter-reset:page 1}' +
+  '.book>.cover p{visibility:hidden}' +   // 반표제지: 제목만 보이게(자리는 그대로 → 한 쪽 유지)
+  `${F} p,:root .book .ecover p{text-indent:0;text-align:center}` +
+  `:root .book .ecover,${F}-title{text-align:center;padding-top:35mm}` +
+  `:root .book .ecover .fm-t,${F} .fm-t{font-size:2em;line-height:1.3;margin:0 0 .6em;border:0;background:none;color:inherit}` +
+  `:root .book .ecover .fm-sub,${F} .fm-sub{font-size:1.1em;margin:0 0 3em}` +
+  `:root .book .ecover .fm-imprint,${F} .fm-imprint{margin-top:40mm;font-size:.9em}` +
+  `${F}-colophon{font-size:.8em;padding-top:60mm}` +
+  `${F}-colophon p{text-align:left}${F}-colophon .fm-c-title{font-weight:700;font-size:1.2em}` +
+  `${F}-colophon dl{display:grid;grid-template-columns:max-content 1fr;gap:.3em 1.2em;margin:1.2em 0}${F}-colophon dt{color:#666}${F}-colophon dd{margin:0}` +
+  `${F}-colophon .fm-c-note{margin-top:1.2em;color:#666}` +
+  `${F} .toc-head{border:0;background:none;padding:0;margin:0 0 1.2em;font-size:1.4em;color:inherit}` +
+  `${F} .toc ol{list-style:none;padding:0;margin:0}` +
+  `${F} .toc a,${F} .toc .toc-a{display:flex;gap:.6em;color:inherit;text-decoration:none}` +
+  `${F} .toc-t{flex:1}${F} .toc-1{font-weight:700;margin-top:.7em}${F} .toc-2{padding-left:1.5em}`;
+
+/** 출력 문서: (e-book이면 표지) + 앞부분 + 본문 + (인쇄용이면 재단 여백·재단선·끝 빈 쪽) */
+export function buildOutputHtml(bodyHtml: string, o: { mode: OutputMode; book: BookInfo; headings: Heading[]; bleedMm: number; padBlank: number; ebookCover?: string }): string {
+  const print = o.mode === 'print';
+  const css = FRONT_CSS + (print ? `@page{bleed:${o.bleedMm}mm;marks:crop}` : '');
+  const front = (print ? '' : o.ebookCover || '') + frontMatterHtml(o.book, o.headings);
+  const pad = print ? '<div class="pad-blank" style="break-before:page"></div>'.repeat(Math.max(0, o.padBlank | 0)) : '';
+  let h = bodyHtml.replace(/<main class="book[^"]*">/, m => m + front);
+  const e = h.lastIndexOf('</main>');
+  if (e >= 0) h = h.slice(0, e) + pad + h.slice(e);
+  const s = h.indexOf('</head>');
+  return s < 0 ? h : h.slice(0, s) + `<style>${css}</style>` + h.slice(s);
+}
+
+// 키 순서와 무관한 JSON
+const stable = (v: unknown): string => {
+  if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stable((v as Record<string, unknown>)[k])).join(',') + '}';
+  return JSON.stringify(v ?? null);
+};
+
+/** 미리보기를 그린 조건(템플릿·판형·디자인·고정·패키지 판·책). 다르면 그린 결과(쪽수·목차 쪽 번호)를 쓰지 않음 */
+export function layoutKey(s: { tpl: string; size: string; theme: string; pins: object; pkgVersion: number | null; bookId: string | null }): string {
+  return stable(s);
+}
+
+/** 인쇄용 쪽수 요약. body = 총 쪽 - 앞부분 - 보충 빈 쪽, ok = 미리보기 본문 쪽수와 같은지 */
+export function printSummary(r: { total: number; front: number; pad: number; bodyPreview: number }) {
+  const body = r.total - r.front - r.pad;
+  return { front: r.front, body, pad: r.pad, total: r.total, ok: body === r.bodyPreview, text: `앞부분 ${r.front}쪽 + 본문 ${body}쪽 + 빈 쪽 ${r.pad}쪽 = 총 ${r.total}쪽` };
 }
