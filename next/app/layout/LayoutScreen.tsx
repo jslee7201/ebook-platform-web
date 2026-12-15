@@ -7,10 +7,12 @@ import { LEGACY } from '@/lib/stages';
 import { useAuth } from '@/components/AuthProvider';
 import { LayoutEngine as LE0 } from '@/lib/engine/layoutengine';
 import { PkgBuild as PB0 } from '@/lib/engine/pkgbuild';
+import { BOOK_KINDS, defaultsFor } from '@/lib/profiles';
+import { decorate, essayPkg } from '@/lib/output';
 import css from './layout.module.css';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-type Book = { id: string; title: string };
+type Book = { id: string; title: string; book_kind: string | null; subject_field: string | null; language: string | null; author_line: string | null; isbn: string | null; pod: any; cover: any; colophon: any };
 type Fig = { id: string; no: string; source_files: string[] | null };
 type Img = { url: string; w: number; h: number; variant: string };
 type Final = { figure: string; same?: string; fig_page?: number; cite_page?: number; gap_before_mm?: number };
@@ -24,7 +26,8 @@ const SZ: Record<string, string> = { '': '원래 크기', fs1: '95mm', fs2: '78m
 // JS 엔진은 타입 추론이 좁아서 any로 씀
 const LayoutEngine: any = LE0;
 const PkgBuild: any = PB0;
-const DEFAULT_LAY = { template: '학습서', size: 'b5', theme: 'medical', memo: 'outer' };
+const KIND_NAME: Record<string, string> = Object.fromEntries(BOOK_KINDS.map(k => [k.key, k.name]));
+const THEME_NAME: Record<string, string> = { medical: '메디컬', classic: '클래식', modern: '모던', health: '헬스', essay: '에세이' };
 
 export function LayoutScreen() {
   const { session, profile } = useAuth();
@@ -32,6 +35,7 @@ export function LayoutScreen() {
   const isAdmin = profile?.role === 'admin';
 
   const [books, setBooks] = useState<Book[]>([]);
+  const [fields, setFields] = useState<Record<string, string>>({});   // 학문 분야 id → 이름
   const [cur, setCur] = useState<string | null>(null);
   const [pkgRow, setPkgRow] = useState<any>(undefined);   // undefined = 불러오는 중, null = 패키지 없음
   const [figs, setFigs] = useState<Fig[]>([]);
@@ -65,10 +69,11 @@ export function LayoutScreen() {
 
   // ---------- 불러오기 ----------
   useEffect(() => {
-    sb.from('books').select('id,title').order('title').then(({ data }) => {
+    sb.from('books').select('id,title,book_kind,subject_field,language,author_line,isbn,pod,cover,colophon').order('title').then(({ data }) => {
       const b = (data as Book[]) || []; setBooks(b);
       setCur(c => c || (b.find(x => x.title === '사람해부학') || b[0])?.id || null);
     });
+    sb.from('subject_fields').select('id,name').then(({ data }) => setFields(Object.fromEntries((data || []).map((f: any) => [f.id, f.name]))));
   }, []);
 
   const loadRuns = useCallback(async (book: string) => {
@@ -96,7 +101,10 @@ export function LayoutScreen() {
       sb.from('figures').select('id,no,source_files').eq('book_id', book),
     ]);
     if (curRef.current !== book) return;
-    const pr = p.data, lay = l.data || DEFAULT_LAY, fg = (f.data as Fig[]) || [];
+    // 저장한 조판 설정이 없으면 책 종류의 기본값(종류가 비어 있으면 전문서)
+    const kind = l.data ? null : (await sb.from('books').select('book_kind').eq('id', book).maybeSingle()).data?.book_kind;
+    if (curRef.current !== book) return;
+    const pr = p.data, lay = l.data || defaultsFor(kind), fg = (f.data as Fig[]) || [];
     // 그림 파일: 수정본이 원본을 덮음
     const imgs: Record<string, Img> = {};
     if (fg.length) {
@@ -124,6 +132,7 @@ export function LayoutScreen() {
   useEffect(() => { if (cur) loadAll(cur); }, [cur, loadAll]);
 
   const pkg = pkgRow?.package;
+  const curBook = books.find(b => b.id === cur);
   const want: string[] = pkg?.figure_files || [];
   const have = want.filter(f => images[f]);
   const ready = !!pkg && have.length >= want.length;
@@ -166,7 +175,7 @@ export function LayoutScreen() {
   async function rerender(st: any, note?: string) {
     setRunning(true); setRmsg('다시 쪽을 나누는 중…');
     try {
-      const m = await LayoutEngine.render(LayoutEngine.buildHtml(pkg, opts(), st), frRef.current);
+      const m = await LayoutEngine.render(decorate(LayoutEngine.buildHtml(pkg, opts(), st), { theme }), frRef.current);
       setFinal(LayoutEngine.evaluate(pkg, m)); showTurns(LayoutEngine.turnReport(m)); setCanPrint(true);
       setRmsg(`${m.pages}쪽` + (note ? ' · ' + note : ''));
     } catch (err: any) { setRmsg('쪽 나누기 실패: ' + err.message); }
@@ -211,7 +220,7 @@ export function LayoutScreen() {
     if (running) return; setRunning(true);
     const nfig = pkg.chapters.reduce((s: number, c: any) => s + c.blocks.filter((b: any) => b.fig).length, 0), t0 = Date.now(); const done = new Set<string>();
     try {
-      const r = await LayoutEngine.optimize(pkg, opts(), frRef.current, (p: any) => {
+      const r = await LayoutEngine.optimize(essayPkg(pkg, theme), opts(), frRef.current, (p: any) => {
         done.add(p.figure); setBar(Math.min(100, Math.round(done.size / nfig * 100)));
         setRmsg(`그림 ${p.figure} 배치 시험 중 · 쪽 나누기 ${p.trials}회 · ${Math.round((Date.now() - t0) / 1000)}초`);
       }, pins);
@@ -220,7 +229,7 @@ export function LayoutScreen() {
       const sum: Record<string, number> = summarize(r.final);
       sum['넘김 문제'] = r.turns.filter((x: Turn) => x.turn).length; sum['펼침면 안 끊김'] = r.turns.filter((x: Turn) => !x.turn).length; if (r.track?.length) sum['줄 조정 문단'] = r.track.length;
       setRmsg(`완료: ${r.pages}쪽 · 쪽 나누기 ${r.trials}회 · ${secs}초. 실제 그림으로 미리보기를 만드는 중…`);
-      const mr = await LayoutEngine.render(LayoutEngine.buildHtml(pkg, opts(), r.state), frRef.current);   // 측정은 빈 그림으로 했으니 실제 그림으로 다시 그림
+      const mr = await LayoutEngine.render(decorate(LayoutEngine.buildHtml(pkg, opts(), r.state), { theme }), frRef.current);   // 측정은 빈 그림으로 했으니 실제 그림으로 다시 그림
       showTurns(LayoutEngine.turnReport(mr));
       setRmsg(`완료: ${r.pages}쪽 · 쪽 나누기 ${r.trials}회 · ${secs}초. 미리보기에 최종 배치가 나와 있습니다.`);
       await sb.from('layout_runs').insert({ book_id: cur, package_version: pkgRow.version, settings: { template: tpl, size, theme }, pages: r.pages, trials: r.trials, seconds: secs, summary: sum, figures: r.final.map((f: Final) => ({ ...f, ...(r.report.find((x: any) => x.figure === f.figure) || {}) })), state: { ...r.state, turns: r.turns }, engine: 'layoutengine ' + LayoutEngine.version + ' / pagedjs 0.4.3', run_by: uid });
@@ -238,7 +247,7 @@ export function LayoutScreen() {
       setLastState(st);
     }
     try {
-      const m = await LayoutEngine.render(LayoutEngine.buildHtml(pkg, opts(), st || {}), frRef.current);
+      const m = await LayoutEngine.render(decorate(LayoutEngine.buildHtml(pkg, opts(), st || {}), { theme }), frRef.current);
       const fn = pkg.chapters.flatMap((c: any) => c.blocks.filter((b: any) => b.fig).map((b: any) => ({ figure: b.fig, ...LayoutEngine.scoreFig(b.fig, m)[1] })));
       setFinal(fn); setReport([]); showTurns(LayoutEngine.turnReport(m));
       setRmsg(`${m.pages}쪽 (${st ? '계산·고정한 배치' : '기본 배치: 그림은 첫 인용 문단 뒤'})`); setCanPrint(true);
@@ -249,6 +258,13 @@ export function LayoutScreen() {
   function print() {
     const fr = frRef.current; const s = fr?.contentDocument?.getElementById('__spread'); const keep = s?.textContent;
     if (s) s.textContent = ''; fr?.contentWindow?.print(); if (s) s.textContent = keep ?? '';
+  }
+
+  // 책 종류 기본값으로 되돌리기: 값만 바꿈(저장은 '설정 저장')
+  function resetToKind() {
+    const d = defaultsFor(curBook?.book_kind);
+    setTpl(d.template); setSize(d.size); setTheme(d.theme);
+    setRmsg(`${KIND_NAME[curBook?.book_kind || ''] || '전문서'} 기본값(${d.template} · ${pkg?.sizes?.[d.size]?.label || d.size} · ${THEME_NAME[d.theme]})으로 바꿨습니다. 남기려면 '설정 저장'을 누르세요.`);
   }
 
   async function saveSettings() {
@@ -374,6 +390,12 @@ export function LayoutScreen() {
 
         <section className="card" aria-labelledby="s-h">
           <h2 id="s-h">조판 설정</h2>
+          {curBook && (
+            <div className="row">
+              <span className="note">책 종류: {curBook.book_kind ? KIND_NAME[curBook.book_kind] || curBook.book_kind : '미지정(전문서 기본값)'} · 분야: {curBook.subject_field ? fields[curBook.subject_field] || curBook.subject_field : '미지정'} (책 정보에서 바꿈)</span>
+              <button className="btn ghost" type="button" disabled={running} onClick={resetToKind}>종류 기본값으로 되돌리기</button>
+            </div>
+          )}
           <div className="form">
             <label htmlFor="tpl">템플릿</label>
             <select id="tpl" value={tpl} onChange={e => setTpl(e.target.value)}><option value="학습서">학습서 (바깥쪽 메모 칸)</option><option value="일반">일반</option></select>
@@ -382,7 +404,7 @@ export function LayoutScreen() {
               {pkg ? Object.entries(pkg.sizes).map(([k, v]: [string, any]) => <option key={k} value={k}>{v.label}</option>) : <option value="b5">4×6배판</option>}
             </select>
             <label htmlFor="theme">디자인</label>
-            <select id="theme" value={theme} onChange={e => setTheme(e.target.value)}><option value="medical">메디컬</option><option value="classic">클래식</option><option value="modern">모던</option><option value="health">헬스</option></select>
+            <select id="theme" value={theme} onChange={e => setTheme(e.target.value)}><option value="medical">메디컬</option><option value="classic">클래식</option><option value="modern">모던</option><option value="health">헬스</option><option value="essay">에세이</option></select>
             <label>그림 규칙</label><span className="note">같은 쪽 우선 → 같은 펼침면. 자리 ±4블록, 크기는 조금만 줄임(학습서 95·78mm, 일반 92·84mm), 절 제목은 넘지 않음</span>
             <label>넘김 자리</label><span className="note"><b>쪽 넘김(오른쪽 쪽 끝)을 그림 같은 쪽보다 앞세움</b>: 쪽 아래 소제목, 갈라진 상자·표·목록, 한 줄만 남은 문단, 끊긴 문장을 줄이도록 그림 자리·크기를 고름. 그림은 같은 펼침면까지만 양보</span>
           </div>
