@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decorate, ESSAY_CSS, essayPkg, buildOutputHtml, layoutKey, printSummary } from '../lib/output.ts';
+import { decorate, ESSAY_CSS, essayPkg, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS } from '../lib/output.ts';
 
 const sample = '<!doctype html><html data-theme="medical"><head><style>a{}</style></head><body></body></html>';
 test('non-essay unchanged', () => { for (const t of ['medical', 'classic', 'modern', 'health']) assert.equal(decorate(sample, { theme: t }), sample); });
@@ -37,8 +37,7 @@ test('output: body untouched, front matter right after <main>, halftitle css, pa
   assert.ok(h.includes('<section class="cover"><h1>T</h1></section><article class="chapter"></article>'));
   assert.ok(/\.cover\{[^}]*page:halftitle[^}]*break-before:right/.test(h));
   assert.ok(!h.includes('counter-reset'));
-  assert.ok(h.includes('.pagedjs_page.pagedjs_front_page,.pagedjs_page.pagedjs_blank_page:has(+ .pagedjs_halftitle_page){counter-increment:none!important}'));
-  assert.ok(h.includes('.pagedjs_page.pagedjs_blank_page:has(+ .pagedjs_halftitle_page) .pagedjs_margin{visibility:hidden}'));
+
   assert.ok(h.includes('@page front') && h.includes('@page halftitle'));
   assert.ok(h.indexOf('<div class="pad-blank"') > h.indexOf('class="chapter"') && h.indexOf('<div class="pad-blank"') < h.indexOf('</main>'));
   assert.ok(h.indexOf('x{}') < h.indexOf('@page front'));
@@ -53,4 +52,9 @@ test('printSummary', () => {
   const bad = printSummary({ total: 21, front: 4, pad: 1, bodyPreview: 16, unit: 2 });
   assert.equal(bad.unitOk, false); assert.ok(bad.text.includes('2쪽 단위가 아닙니다'));
   assert.equal(printSummary({ total: 22, front: 4, pad: 1, bodyPreview: 16 }).ok, false);
+});
+test('post-render css: page counting rules live outside the output html', () => {
+  assert.ok(OUTPUT_POST_CSS.includes('counter-increment:none'));
+  assert.ok(OUTPUT_POST_CSS.includes('.pagedjs_margin{visibility:hidden}'));
+  for (const mode of ['print', 'ebook'] as const) { const h = buildOutputHtml(body, { ...base, mode, padBlank: 2 }); assert.ok(!h.includes(OUTPUT_POST_CSS)); assert.ok(!h.includes('pagedjs_')); }
 });

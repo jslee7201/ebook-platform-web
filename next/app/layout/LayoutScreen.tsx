@@ -8,7 +8,7 @@ import { useAuth } from '@/components/AuthProvider';
 import { LayoutEngine as LE0 } from '@/lib/engine/layoutengine';
 import { PkgBuild as PB0 } from '@/lib/engine/pkgbuild';
 import { BOOK_KINDS, defaultsFor, POD_DEFAULTS, type OutputKind } from '@/lib/profiles';
-import { decorate, essayPkg, buildOutputHtml, layoutKey, printSummary } from '@/lib/output';
+import { decorate, essayPkg, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS } from '@/lib/output';
 import { collectHeadings, countFrontPages, ebookCoverPlaceholder, type BookInfo, type Heading } from '@/lib/frontmatter';
 import { padPages } from '@/lib/pod';
 import css from './layout.module.css';
@@ -284,6 +284,17 @@ export function LayoutScreen() {
   }
 
   // ---------- 출력: 마지막 본문 미리보기(rendered)에 앞부분을 붙여 그림 → 인쇄 창 ----------
+  // 출력 문서를 그리고, 쪽 나누기 뒤에만 먹는 규칙(쪽 번호·빈 쪽 머리 칸)을 #__outpost로 넣음
+  async function renderOutput(html: string, fr: HTMLIFrameElement) {
+    const m = await LayoutEngine.render(html, fr);
+    const d = fr.contentDocument;
+    if (d?.head) {
+      let s = d.getElementById('__outpost') as HTMLStyleElement | null;
+      if (!s) { s = d.createElement('style'); s.id = '__outpost'; d.head.appendChild(s); }
+      s.textContent = OUTPUT_POST_CSS;
+    }
+    return m;
+  }
   async function makeOutput() {
     const fr = frRef.current;
     if (!rendered || stale || running || !fr || !curBook || outMode === 'cover') return;
@@ -295,12 +306,12 @@ export function LayoutScreen() {
     setRunning(true); setOmsg('출력 문서를 그리는 중…');
     try {
       if (outMode === 'ebook') {
-        const m = await LayoutEngine.render(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'ebook', padBlank: 0, ebookCover: ebookCoverPlaceholder(book) }), fr);
+        const m = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'ebook', padBlank: 0, ebookCover: ebookCoverPlaceholder(book) }), fr);
         setOmsg(`PDF e-book: 표지·앞부분 ${countFrontPages(fr.contentDocument!)}쪽 + 본문 ${rendered.pages}쪽 = 총 ${m.pages}쪽 (재단선 없음). 인쇄 창에서 'PDF로 저장'을 고르세요. ${OUT_BACK}`);
       } else {
-        let m = await LayoutEngine.render(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'print', padBlank: 0 }), fr);
+        let m = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'print', padBlank: 0 }), fr);
         const unit = Number(pod.pad_unit) || 2, k = padPages(m.pages, unit);
-        if (k) m = await LayoutEngine.render(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'print', padBlank: k }), fr);
+        if (k) m = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'print', padBlank: k }), fr);
         const s = printSummary({ total: m.pages, front: countFrontPages(fr.contentDocument!), pad: k, bodyPreview: rendered.pages, unit });
         setRendered(r => r && { ...r, totalPrint: s.total });
         setOmsg(`인쇄용(POD): ${s.text}` + (s.ok ? '' : ` — 본문 쪽수가 미리보기(${rendered.pages}쪽)와 다릅니다. 확인해 주세요.`) + ` 인쇄 창에서 'PDF로 저장'을 고르세요(재단 여백 ${o.bleedMm}mm·재단선 포함). ${OUT_BACK}`);

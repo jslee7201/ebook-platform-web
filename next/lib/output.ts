@@ -54,11 +54,6 @@ const FRONT_CSS =
   plainPage('front') + plainPage('halftitle') +
   '.book>.fm,.book>.ecover{page:front;break-after:page}' +
   '.book>.cover{page:halftitle;break-before:right}' +
-  // 쪽 번호: 요소의 counter-reset은 Chrome에서 다음 쪽으로 이어지지 않음 → 앞부분 쪽과 반표제지 앞 빈 쪽은 세지 않음
-  // → 반표제지 = 1, 본문 첫 장 = 2 (본문만 그린 미리보기와 같음)
-  '.pagedjs_page.pagedjs_front_page,.pagedjs_page.pagedjs_blank_page:has(+ .pagedjs_halftitle_page){counter-increment:none!important}' +
-  // 반표제지 앞에 Paged.js가 넣은 빈 쪽에는 MEMO 칸·쪽 번호를 숨김(본문 안의 빈 쪽은 그대로)
-  '.pagedjs_page.pagedjs_blank_page:has(+ .pagedjs_halftitle_page) .pagedjs_margin{visibility:hidden}' +
   '.book>.cover p{visibility:hidden}' +   // 반표제지: 제목만 보이게(자리는 그대로 → 한 쪽 유지)
   `${F} p,:root .book .ecover p{text-indent:0;text-align:center}` +
   `:root .book .ecover,${F}-title{text-align:center;padding-top:35mm}` +
@@ -73,6 +68,14 @@ const FRONT_CSS =
   `${F} .toc ol{list-style:none;padding:0;margin:0}` +
   `${F} .toc a,${F} .toc .toc-a{display:flex;gap:.6em;color:inherit;text-decoration:none}` +
   `${F} .toc-t{flex:1}${F} .toc-1{font-weight:700;margin-top:.7em}${F} .toc-2{padding-left:1.5em}`;
+
+// 쪽 나누기가 끝난 뒤 iframe 문서에 넣는 CSS (Paged.js는 자기 .pagedjs_* 클래스·:has()를 겨냥한 작성자 규칙을 버리므로
+// buildOutputHtml 안에 넣으면 사라짐). 요소의 counter-reset은 Chrome에서 다음 쪽으로 이어지지 않으므로,
+// 앞부분 쪽과 반표제지 앞 빈 쪽은 세지 않음 → 반표제지 = 1, 본문 첫 장 = 2(본문만 그린 미리보기와 같음).
+// 반표제지 앞 빈 쪽은 MEMO 칸·쪽 번호를 숨김(본문 안의 빈 쪽은 그대로).
+export const OUTPUT_POST_CSS =
+  '.pagedjs_page.pagedjs_front_page,.pagedjs_page.pagedjs_blank_page:has(+ .pagedjs_halftitle_page){counter-increment:none!important}' +
+  '.pagedjs_page.pagedjs_blank_page:has(+ .pagedjs_halftitle_page) .pagedjs_margin{visibility:hidden}';
 
 /** 출력 문서: (e-book이면 표지) + 앞부분 + 본문 + (인쇄용이면 재단 여백·재단선·끝 빈 쪽) */
 export function buildOutputHtml(bodyHtml: string, o: { mode: OutputMode; book: BookInfo; headings: Heading[]; sizeMm: { w: number; h: number }; bleedMm: number; padBlank: number; ebookCover?: string }): string {
