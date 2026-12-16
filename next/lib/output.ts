@@ -123,9 +123,13 @@ const stable = (v: unknown): string => {
 };
 
 /** 미리보기를 그린 조건(템플릿·판형·디자인·고정·패키지 판·책). 다르면 그린 결과(쪽수·목차 쪽 번호)를 쓰지 않음 */
-export function layoutKey(s: { tpl: string; size: string; theme: string; pins: object; pkgVersion: number | null; bookId: string | null; accent?: string }): string {
-  const { accent, ...rest } = s;   // 포인트 색은 있을 때만 키에 넣음(없으면 이전 키와 같음)
-  return stable(accent === undefined ? rest : s);
+export function layoutKey(s: { tpl: string; size: string; theme: string; pins: object; pkgVersion: number | null; bookId: string | null; accent?: string; inks?: number; spot?: string }): string {
+  // 포인트 색은 있을 때만, 도수는 1·2도일 때만(2도면 별색도) 키에 넣음 → 없거나 4도면 이전 키와 같음
+  const { accent, inks, spot, ...rest } = s;
+  const k: Record<string, unknown> = { ...rest };
+  if (accent !== undefined) k.accent = accent;
+  if (inks === 1 || inks === 2) { k.inks = inks; if (inks === 2 && spot !== undefined) k.spot = spot; }
+  return stable(k);
 }
 
 /** 인쇄용 쪽수 요약. body = 총 쪽 - 앞부분 - 보충 빈 쪽, ok = 미리보기 본문 쪽수와 같은지 */
