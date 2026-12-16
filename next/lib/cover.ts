@@ -13,7 +13,7 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 
 /** 표지 색: #hex, 색 이름, rgb()/rgba()만 받음(그 밖은 CSS를 깨뜨릴 수 있어 기본색) */
 export const DEFAULT_ACCENT = '#8a5a44';
-function accentOf(a?: string): string {
+export function accentOf(a?: string): string {
   const s = String(a ?? '').trim();
   return /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|rgba?\([\d\s.,%]+\))$/.test(s) ? s : DEFAULT_ACCENT;
 }

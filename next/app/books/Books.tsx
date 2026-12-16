@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { useAuth } from '@/components/AuthProvider';
 import { BOOK_KINDS, defaultsFor, POD_DEFAULTS } from '@/lib/profiles';
+import { DEFAULT_ACCENT } from '@/lib/cover';
 import { isbnValid, normalizeIsbn } from '@/lib/pod';
 import { SubjectFields, type Field } from './SubjectFields';
 
@@ -31,7 +32,7 @@ const THEME_NAME: Record<string, string> = { medical: '메디컬', classic: '클
 const EMPTY: Form = {
   title: '', work_type: '번역서', book_kind: '', subject_field: '', language: 'ko', author_line: '', isbn: '',
   paper_mm: String(POD_DEFAULTS.paper_mm), bleed_mm: String(POD_DEFAULTS.bleed_mm), color: POD_DEFAULTS.color, pad_unit: String(POD_DEFAULTS.pad_unit),
-  subtitle: '', back_text: '', accent: '#1e5aa8', front_image_path: '', col: {},
+  subtitle: '', back_text: '', accent: '', front_image_path: '', col: {},
 };
 
 function toForm(b: Book): Form {
@@ -41,7 +42,7 @@ function toForm(b: Book): Form {
     title: b.title, work_type: b.work_type ?? '번역서', book_kind: b.book_kind ?? '', subject_field: b.subject_field ?? '',
     language: b.language ?? 'ko', author_line: b.author_line ?? '', isbn: b.isbn ?? '',
     paper_mm: String(pod.paper_mm), bleed_mm: String(pod.bleed_mm), color: String(pod.color), pad_unit: String(pod.pad_unit),
-    subtitle: c.subtitle ?? '', back_text: c.back_text ?? '', accent: c.accent || EMPTY.accent, front_image_path: c.front_image_path ?? '',
+    subtitle: c.subtitle ?? '', back_text: c.back_text ?? '', accent: c.accent ?? '', front_image_path: c.front_image_path ?? '',
     col: { ...(b.colophon ?? {}) },
   };
 }
@@ -110,7 +111,7 @@ export function Books() {
       color: form.color === 'color' ? 'color' : 'mono', pad_unit: num(form.pad_unit, POD_DEFAULTS.pad_unit),
     };
     const cover = {
-      ...(cur?.cover ?? {}), subtitle: form.subtitle.trim(), back_text: form.back_text.trim(), accent: form.accent, front_image_path: form.front_image_path,
+      ...(cur?.cover ?? {}), subtitle: form.subtitle.trim(), back_text: form.back_text.trim(), accent: form.accent.trim(), front_image_path: form.front_image_path,
     };
     const colophon: Record<string, string> = {};
     COLOPHON.forEach(([k]) => { const v = (form.col[k] ?? '').trim(); if (v) colophon[k] = v; });
@@ -211,7 +212,7 @@ export function Books() {
                 <label htmlFor="c-sub">부제</label><input id="c-sub" value={form.subtitle} onChange={set('subtitle')} />
                 <label htmlFor="c-back">뒤표지 소개 글</label><textarea id="c-back" rows={4} value={form.back_text} onChange={set('back_text')} />
                 <div className="row">
-                  <label htmlFor="c-acc">포인트 색</label><input id="c-acc" type="color" value={form.accent} onChange={set('accent')} />
+                  <label htmlFor="c-acc">포인트 색</label><input id="c-acc" type="color" value={form.accent || DEFAULT_ACCENT} onChange={set('accent')} />{form.accent ? <button className="btn" type="button" onClick={() => setForm(f => ({ ...f, accent: '' }))}>기본색으로</button> : <span className="note">기본색 사용 중</span>}
                 </div>
                 <div className="row">
                   <label htmlFor="c-img">앞면 그림</label>

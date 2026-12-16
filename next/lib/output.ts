@@ -5,13 +5,14 @@
 // 엔진 CSS(:root 변수, .book:not(.memo) 규칙)보다 항상 구체성이 높게 씀 → 순서와 무관하게 이김.
 
 import { frontMatterHtml, type BookInfo, type Heading } from './frontmatter.ts';
+import { accentOf, DEFAULT_ACCENT } from './cover.ts';
 
 const E = 'html[data-theme=essay]';
 
 // 의학·건강 에세이: 본문·제목 명조, 줄 간격 1.75, 장 시작은 본문 높이의 1/3 아래에 큰 제목,
 // 머리글 없음(쪽 번호만 아래 가운데 — 엔진 기본), 포인트 색 하나(--accent), 그림은 본문 폭 안
 export const ESSAY_CSS =
-  `${E}{--accent:#8a5a44;--accent2:#8a5a44;--quote-bg:#f7f3ef;--rule-style:1px solid;--body-font:"Noto Serif KR","Nanum Myeongjo",serif;--head-font:"Noto Serif KR","Nanum Myeongjo",serif}` +
+  `${E}{--accent:${DEFAULT_ACCENT};--accent2:${DEFAULT_ACCENT};--quote-bg:#f7f3ef;--rule-style:1px solid;--body-font:"Noto Serif KR","Nanum Myeongjo",serif;--head-font:"Noto Serif KR","Nanum Myeongjo",serif}` +
   `${E} .book{--base:10pt;--lh:1.75}` +
   `${E} .book p{text-align:justify;text-indent:1em}` +
   `${E} .book .chap-open{border-bottom:0;padding:calc((var(--ph, 225mm) - var(--mt, 20mm) - var(--mb, 20mm)) / 3) 0 0;margin:0 0 3em}` +
@@ -26,17 +27,23 @@ export const ESSAY_CSS =
   `${E} .book aside.box,${E} .book blockquote{background:var(--quote-bg);border:0;border-radius:0;border-left:2px solid var(--accent)}` +
   `${E} .cover{border-bottom:1px solid var(--accent)}`;
 
-/** 테마가 essay면 </style> 앞에 ESSAY_CSS를 넣고, 아니면 입력을 그대로 돌려줌 */
-export function decorate(html: string, o: { theme: string }): string {
+/** 에세이 CSS. 책의 포인트 색(표지와 같은 검증 규칙)이 있으면 그 색, 없거나 올바르지 않으면 기본색 */
+export function essayCss(accent?: string): string {
+  const a = accentOf(accent);
+  return a === DEFAULT_ACCENT ? ESSAY_CSS : ESSAY_CSS.replace(`--accent:${DEFAULT_ACCENT};--accent2:${DEFAULT_ACCENT};`, `--accent:${a};--accent2:${a};`);
+}
+
+/** 테마가 essay면 </style> 앞에 에세이 CSS를 넣고, 아니면 입력을 그대로 돌려줌 */
+export function decorate(html: string, o: { theme: string; accent?: string }): string {
   if (o.theme !== 'essay') return html;
   const i = html.indexOf('</style>');
   if (i < 0) return html;
-  return html.slice(0, i) + ESSAY_CSS + html.slice(i);
+  return html.slice(0, i) + essayCss(o.accent) + html.slice(i);
 }
 
 /** optimize(엔진 안에서 buildHtml을 부름)용: essay면 pkg.css 뒤에 ESSAY_CSS를 붙인 사본, 아니면 같은 pkg 그대로 */
-export function essayPkg<T extends { css: string }>(pkg: T, theme: string): T {
-  return theme === 'essay' ? { ...pkg, css: pkg.css + ESSAY_CSS } : pkg;
+export function essayPkg<T extends { css: string }>(pkg: T, theme: string, accent?: string): T {
+  return theme === 'essay' ? { ...pkg, css: pkg.css + essayCss(accent) } : pkg;
 }
 
 // ---------- 출력 문서(인쇄용·PDF e-book) ----------
@@ -116,8 +123,9 @@ const stable = (v: unknown): string => {
 };
 
 /** 미리보기를 그린 조건(템플릿·판형·디자인·고정·패키지 판·책). 다르면 그린 결과(쪽수·목차 쪽 번호)를 쓰지 않음 */
-export function layoutKey(s: { tpl: string; size: string; theme: string; pins: object; pkgVersion: number | null; bookId: string | null }): string {
-  return stable(s);
+export function layoutKey(s: { tpl: string; size: string; theme: string; pins: object; pkgVersion: number | null; bookId: string | null; accent?: string }): string {
+  const { accent, ...rest } = s;   // 포인트 색은 있을 때만 키에 넣음(없으면 이전 키와 같음)
+  return stable(accent === undefined ? rest : s);
 }
 
 /** 인쇄용 쪽수 요약. body = 총 쪽 - 앞부분 - 보충 빈 쪽, ok = 미리보기 본문 쪽수와 같은지 */

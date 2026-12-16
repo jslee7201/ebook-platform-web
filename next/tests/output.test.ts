@@ -65,3 +65,22 @@ test('ebook cover: own page ecover with margin 0 and page-height box; print has 
   assert.ok(!buildOutputHtml(body, { ...base, mode: 'print' }).includes('@page ecover'));
   assert.ok(OUTPUT_POST_CSS.includes('.pagedjs_ecover_page'));
 });
+
+test('essay accent: valid book accent drives --accent, invalid falls back, default unchanged', () => {
+  const s = '<style>x{}</style>';
+  assert.ok(decorate(s, { theme: 'essay', accent: '#1e5aa8' }).includes('--accent:#1e5aa8;--accent2:#1e5aa8;'));
+  assert.ok(!decorate(s, { theme: 'essay', accent: '#1e5aa8' }).includes('#8a5a44'));
+  const bad = decorate(s, { theme: 'essay', accent: 'red;}body{x' });
+  assert.ok(!bad.includes('body{x') && bad.includes('--accent:#8a5a44;'));
+  assert.equal(decorate(s, { theme: 'essay' }), decorate(s, { theme: 'essay', accent: '' }));
+  assert.ok(decorate(s, { theme: 'essay' }).includes(ESSAY_CSS));
+  for (const t of ['medical', 'classic']) assert.equal(decorate(s, { theme: t, accent: '#1e5aa8' }), s);
+  const pkg = { css: 'a{}' };
+  assert.equal(essayPkg(pkg, 'classic', '#1e5aa8'), pkg);
+  assert.ok(essayPkg(pkg, 'essay', '#1e5aa8').css.includes('--accent:#1e5aa8;'));
+});
+test('layoutKey: accent only changes key when given', () => {
+  const b = { tpl: 'a', size: 's', theme: 'essay', pins: {}, pkgVersion: 1, bookId: 'x' };
+  assert.equal(layoutKey(b), layoutKey({ ...b, accent: undefined }));
+  assert.notEqual(layoutKey(b), layoutKey({ ...b, accent: '#111' }));
+});

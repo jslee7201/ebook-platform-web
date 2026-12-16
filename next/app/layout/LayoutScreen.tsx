@@ -36,6 +36,7 @@ const THEME_NAME: Record<string, string> = { medical: '메디컬', classic: '클
 const COVER_NEED = '먼저 인쇄용 출력을 만들어 쪽수를 정해 주세요';
 const SPINE_NOTE = '책등이 6mm 미만이라 책등 글자를 넣지 않았습니다';
 const MONO_NOTE = '흑백 인쇄 설정 — 표지는 보통 컬러이니 인쇄소와 확인';
+const MONO_BODY_NOTE = '흑백 인쇄 설정 — 본문 테마의 색(제목·상자·포인트 색)은 흑백으로 인쇄됩니다. 색 구분에 기대지 않았는지 확인하세요';
 const OUT_BACK = "미리보기 창은 지금 출력 문서입니다. '현재 배치로 미리보기'를 누르면 본문만으로 돌아옵니다.";
 
 export function LayoutScreen() {
@@ -144,11 +145,12 @@ export function LayoutScreen() {
 
   const pkg = pkgRow?.package;
   const curBook = books.find(b => b.id === cur);
+  const bookAccent: string = curBook?.cover?.accent || '';
   const want: string[] = pkg?.figure_files || [];
   const have = want.filter(f => images[f]);
   const ready = !!pkg && have.length >= want.length;
   // 미리보기를 그린 조건. 지금 조건과 다르면 그린 결과(쪽수·목차 쪽 번호)로 출력하지 않음
-  const keyOf = (pn: Record<string, any>) => layoutKey({ tpl, size, theme, pins: pn, pkgVersion: pkgRow?.version ?? null, bookId: cur });
+  const keyOf = (pn: Record<string, any>) => layoutKey({ tpl, size, theme, pins: pn, pkgVersion: pkgRow?.version ?? null, bookId: cur, ...(theme === 'essay' ? { accent: bookAccent } : {}) });
   const curKey = keyOf(pins);
   const stale = !!rendered && rendered.key !== curKey;
   // 표지 펼침면 계산: 이 미리보기 조건으로 만든 인쇄용 출력의 총 쪽수가 있을 때만
@@ -208,7 +210,7 @@ export function LayoutScreen() {
   async function rerender(st: any, note?: string, pn?: Record<string, any>) {
     setRunning(true); setRmsg('다시 쪽을 나누는 중…');
     try {
-      const m = await renderBody(decorate(LayoutEngine.buildHtml(pkg, opts(), st), { theme }), pn ? keyOf(pn) : curKey);
+      const m = await renderBody(decorate(LayoutEngine.buildHtml(pkg, opts(), st), { theme, accent: bookAccent }), pn ? keyOf(pn) : curKey);
       setFinal(LayoutEngine.evaluate(pkg, m)); showTurns(LayoutEngine.turnReport(m));
       setRmsg(`${m.pages}쪽` + (note ? ' · ' + note : ''));
     } catch (err: any) { setRmsg('쪽 나누기 실패: ' + err.message); }
@@ -254,7 +256,7 @@ export function LayoutScreen() {
     if (running) return; setRunning(true); const key = keyOf(pins);
     const nfig = pkg.chapters.reduce((s: number, c: any) => s + c.blocks.filter((b: any) => b.fig).length, 0), t0 = Date.now(); const done = new Set<string>();
     try {
-      const r = await LayoutEngine.optimize(essayPkg(pkg, theme), opts(), frRef.current, (p: any) => {
+      const r = await LayoutEngine.optimize(essayPkg(pkg, theme, bookAccent), opts(), frRef.current, (p: any) => {
         done.add(p.figure); setBar(Math.min(100, Math.round(done.size / nfig * 100)));
         setRmsg(`그림 ${p.figure} 배치 시험 중 · 쪽 나누기 ${p.trials}회 · ${Math.round((Date.now() - t0) / 1000)}초`);
       }, pins);
@@ -263,7 +265,7 @@ export function LayoutScreen() {
       const sum: Record<string, number> = summarize(r.final);
       sum['넘김 문제'] = r.turns.filter((x: Turn) => x.turn).length; sum['펼침면 안 끊김'] = r.turns.filter((x: Turn) => !x.turn).length; if (r.track?.length) sum['줄 조정 문단'] = r.track.length;
       setRmsg(`완료: ${r.pages}쪽 · 쪽 나누기 ${r.trials}회 · ${secs}초. 실제 그림으로 미리보기를 만드는 중…`);
-      const html = decorate(LayoutEngine.buildHtml(pkg, opts(), r.state), { theme });
+      const html = decorate(LayoutEngine.buildHtml(pkg, opts(), r.state), { theme, accent: bookAccent });
       const mr = await LayoutEngine.render(html, frRef.current); recordBody(html, key, mr.pages, frRef.current?.contentDocument);   // 측정은 빈 그림으로 했으니 실제 그림으로 다시 그림
       showTurns(LayoutEngine.turnReport(mr));
       setRmsg(`완료: ${r.pages}쪽 · 쪽 나누기 ${r.trials}회 · ${secs}초. 미리보기에 최종 배치가 나와 있습니다.`);
@@ -282,7 +284,7 @@ export function LayoutScreen() {
       setLastState(st);
     }
     try {
-      const m = await renderBody(decorate(LayoutEngine.buildHtml(pkg, opts(), st || {}), { theme }), curKey);
+      const m = await renderBody(decorate(LayoutEngine.buildHtml(pkg, opts(), st || {}), { theme, accent: bookAccent }), curKey);
       const fn = pkg.chapters.flatMap((c: any) => c.blocks.filter((b: any) => b.fig).map((b: any) => ({ figure: b.fig, ...LayoutEngine.scoreFig(b.fig, m)[1] })));
       setFinal(fn); setReport([]); showTurns(LayoutEngine.turnReport(m));
       setRmsg(`${m.pages}쪽 (${st ? '계산·고정한 배치' : '기본 배치: 그림은 첫 인용 문단 뒤'})`); setOmsg('');
@@ -521,6 +523,7 @@ export function LayoutScreen() {
               {coverCalc.mono && <><br />{MONO_NOTE}</>}
             </div>
           )}
+          {outMode !== 'cover' && curBook && (curBook.pod?.color ?? POD_DEFAULTS.color) === 'mono' && <div className="note">{MONO_BODY_NOTE}</div>}
           {stale && <div className="msg bad">설정이 바뀌었습니다. 미리보기를 다시 그려 주세요</div>}
           {omsg && <div className="note" aria-live="polite">{omsg}</div>}
           <div className={css.prog} aria-hidden="true"><i style={{ width: bar + '%' }} /></div>
