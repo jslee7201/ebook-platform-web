@@ -36,7 +36,7 @@ test('mapColor 1도: 반투명은 흰 바탕과 합침', () => {
 });
 test('mapColor 2도: 채도 있는 진한 색은 별색 100%', () => {
   assert.equal(mapColor('rgb(15, 92, 110)', TWO), 'rgb(15, 92, 110)');
-  assert.equal(mapColor('rgb(20, 30, 80)', TWO), 'rgb(15, 92, 110)'); // 채도 있고 L≤0.35
+  assert.equal(mapColor('rgb(20, 40, 100)', TWO), 'rgb(15, 92, 110)'); // 채도 있고 L≤0.35
   assert.ok(isInkColor(mapColor('rgb(181, 83, 42)', TWO)!, TWO));     // 주황(L≈0.44) → 별색의 어떤 농도
 });
 test('mapColor 2도: 연한 상자 바탕은 별색 옅은 농도, 회색은 회색', () => {
@@ -59,4 +59,16 @@ test('figureRisk: 회색 그림은 안전, 빨강·파랑 섞인 그림은 의�
   assert.equal(figureRisk(px([[120, 120, 120]])).suspect, false);
   assert.equal(figureRisk(px([[200, 30, 30], [30, 30, 200], [240, 240, 240]])).suspect, true);
   assert.equal(figureRisk(px([[200, 30, 30], [240, 240, 240]])).suspect, false);
+});
+test('mapColor 2도: 채도 있어도 거의 검정(본문 글자)은 #000', () => {
+  assert.equal(mapColor('rgb(28, 34, 48)', TWO), 'rgb(0, 0, 0)');
+});
+test('mapColor 2도: SAT_MIN 경계', () => {
+  const lo = parseColor(mapColor('rgb(104, 128, 152)', TWO)!)!; // S≈0.189
+  assert.ok(lo.r === lo.g && lo.g === lo.b);
+  const hi = parseColor(mapColor('rgb(102, 128, 154)', TWO)!)!; // S≈0.205
+  assert.ok(!(hi.r === hi.g && hi.g === hi.b));
+});
+test('inkOf: 3자리 hex', () => {
+  assert.deepEqual(inkOf({ inks: 2, spot: { hex: '#0af', name: 'S' } }), { inks: 2, spot: { hex: '#0af', name: 'S' } });
 });

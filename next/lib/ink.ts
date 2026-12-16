@@ -58,10 +58,14 @@ function hsl(r: number, g: number, b: number): { h: number; s: number; l: number
 
 const rgbStr = (r: number, g: number, b: number) => `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
 
-export function spotTint(hex: string, pct: number): string {
+function tintRgb(hex: string, pct: number): [number, number, number] {
   const c = hexRgb(hex) ?? [0, 0, 0];
   const p = pct / 100;
-  return rgbStr(255 - (255 - c[0]) * p, 255 - (255 - c[1]) * p, 255 - (255 - c[2]) * p);
+  return [255 - (255 - c[0]) * p, 255 - (255 - c[1]) * p, 255 - (255 - c[2]) * p];
+}
+
+export function spotTint(hex: string, pct: number): string {
+  return rgbStr(...tintRgb(hex, pct));
 }
 
 export function mapColor(css: string, ink: Ink): string | null {
@@ -70,13 +74,13 @@ export function mapColor(css: string, ink: Ink): string | null {
   if (!c || c.a === 0) return null;
   const r = Math.round(c.r * c.a + 255 * (1 - c.a)), g = Math.round(c.g * c.a + 255 * (1 - c.a)), b = Math.round(c.b * c.a + 255 * (1 - c.a));
   const { s, l } = hsl(r, g, b);
-  const gray = () => (l <= 0.2 ? rgbStr(0, 0, 0) : rgbStr(l * 255, l * 255, l * 255));
-  if (ink.inks === 1 || !ink.spot || s < SAT_MIN) return gray();
+  if (l <= 0.2) return rgbStr(0, 0, 0); // 거의 검정은 채도 무관 #000
+  if (ink.inks === 1 || !ink.spot || s < SAT_MIN) return rgbStr(l * 255, l * 255, l * 255);
   if (l <= 0.35) return spotTint(ink.spot.hex, 100);
   let best = 100, bd = Infinity;
   for (const p of TINTS) {
-    const t = parseColor(spotTint(ink.spot.hex, p))!;
-    const d = Math.abs(hsl(t.r, t.g, t.b).l - l);
+    const t = tintRgb(ink.spot.hex, p);
+    const d = Math.abs(hsl(Math.round(t[0]), Math.round(t[1]), Math.round(t[2])).l - l);
     if (d < bd) { bd = d; best = p; }
   }
   return spotTint(ink.spot.hex, best);
