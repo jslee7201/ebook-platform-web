@@ -144,7 +144,7 @@ export function LayoutScreen() {
     const usePins = lay.pins && (!lay.pins_package_version || lay.pins_package_version === pr?.version);
     const pn = usePins ? { ...lay.pins } : {};
     setPins(pn); setPinsDirty(false); setReport([]); setLastState(null); setRendered(null); setOmsg(''); setFinal(null); setTurns(null); setBar(0);
-    riskRef.current = null; setRisks(null); setRiskOk({});
+    riskRef.current = null; setRisks(null); setRiskOk({}); setInkPick(null);
     if (lay.pins && Object.keys(lay.pins).length && lay.pins_package_version && pr && lay.pins_package_version !== pr.version) setPmsg2(`저장된 고정 배치는 패키지 v${lay.pins_package_version} 기준이라 지금(v${pr.version})은 쓰지 않습니다.`);
     else if (Object.keys(pn).length) setPmsg2(`고정한 그림 ${Object.keys(pn).length}개: ${Object.keys(pn).join(', ')}. 자동 계산 때 이 자리·크기를 지킵니다.`);
     const want: string[] = pr?.package?.figure_files || [];
@@ -169,12 +169,12 @@ export function LayoutScreen() {
   const has2 = spotInk?.inks === 2;
   const inkSel = inkPick && inkPick.book === cur ? inkPick.v : bookInkSel;
   const ink: Ink | null = inkSel === '1' ? (bookInk?.downgraded && bookInkSel === '1' ? bookInk : { inks: 1 })
-    : inkSel === '2' ? (has2 ? spotInk : { inks: 1, downgraded: true })
+    : inkSel === '2' ? (has2 ? spotInk : { inks: 1, downgraded: true })   // 별색 없으면 2도 option이 막혀 있음(방어용)
     : inkSel === '4' ? { inks: 4 } : null;
   const inkOn = ink && (ink.inks === 1 || ink.inks === 2) ? ink : null;   // 색을 바꿀 도수(1·2도). 4도·미지정은 applyInk를 부르지 않음
   // 미리보기를 그린 조건. 지금 조건과 다르면 그린 결과(쪽수·목차 쪽 번호)로 출력하지 않음
   const keyOf = (pn: Record<string, any>) => layoutKey({ tpl, size, theme, pins: pn, pkgVersion: pkgRow?.version ?? null, bookId: cur, ...(theme === 'essay' ? { accent: bookAccent } : {}),
-    ...(inkOn ? { inks: inkOn.inks, ...(inkOn.inks === 2 ? { spot: inkOn.spot?.hex } : {}) } : {}) });
+    ...(inkOn ? { inks: inkOn.inks, ...(inkOn.inks === 2 ? { spot: inkOn.spot?.hex.toLowerCase() } : {}) } : {}) });
   const curKey = keyOf(pins);
   const stale = !!rendered && rendered.key !== curKey;
   // 표지 펼침면 계산: 이 미리보기 조건으로 만든 인쇄용 출력의 총 쪽수가 있을 때만
@@ -197,7 +197,7 @@ export function LayoutScreen() {
     const z = on ? Math.min(1, (fr.clientWidth - 30) / W) : 1;
     const bad = (ts || []).map(x => `.pagedjs_page[data-page-number="${x.page}"]`).join(',');
     s.textContent = on
-      ? `html,body{background:#5b6270!important}body{zoom:${z.toFixed(3)}}.pagedjs_pages{display:grid!important;grid-template-columns:repeat(2,max-content);justify-content:center;row-gap:12mm;padding:10mm 0}.pagedjs_page{margin:0!important;background:#fff;position:relative;box-shadow:0 2px 8px rgba(0,0,0,.35)}.pagedjs_first_page{grid-column:2}.pagedjs_right_page::after{content:'';position:absolute;right:0;bottom:0;width:3mm;height:22mm;background:#ff8a65}.pagedjs_page::before{content:attr(data-page-number);position:absolute;top:-6mm;left:0;right:0;text-align:center;color:#e3e6ec;font:9pt sans-serif}${bad ? bad + '{outline:3px solid #e53935;outline-offset:-3px}' : ''}`
+      ? `html,body{background:#5b6270!important}body{zoom:${z.toFixed(3)}}.pagedjs_pages{display:grid!important;grid-template-columns:repeat(2,max-content);justify-content:center;row-gap:12mm;padding:10mm 0}.pagedjs_page{margin:0!important;background:#fff;position:relative;box-shadow:0 2px 8px rgba(0,0,0,.35)!important}.pagedjs_first_page{grid-column:2}.pagedjs_right_page::after{content:'';position:absolute;right:0;bottom:0;width:3mm;height:22mm;background:#ff8a65}.pagedjs_page::before{content:attr(data-page-number);position:absolute;top:-6mm;left:0;right:0;text-align:center;color:#e3e6ec;font:9pt sans-serif}${bad ? bad + '{outline:3px solid #e53935;outline-offset:-3px}' : ''}`
       : (bad ? bad + '{outline:3px solid #e53935;outline-offset:-3px}' : '');
   }, []);
   useEffect(() => { applySpread(turns, spread); }, [turns, spread, applySpread]);
@@ -225,6 +225,9 @@ export function LayoutScreen() {
   function recordBody(html: string, key: string, pages: number, d: Document | null | undefined) {
     setRendered({ key, pages, headings: d ? collectHeadings(d) : [], bodyHtml: html });
   }
+  // 본문을 다시 그리기 직전: 진행 중인 그림 검사를 무효화(결과는 버림, 칸은 비움). 출력(e-book·표지·인쇄용)은 key가 같고
+  // 그림 로드가 최상위 document에서 되므로(inkdom) 무효화하지 않음
+  function dropRisks() { riskRef.current = null; setRisks(null); }
   // 본문을 그린 뒤(쪽 나누기 끝) 도수 1·2도면 색을 바꾸고 색 구분 의심 그림 검사를 시작. 4도·미지정은 아무것도 안 함
   function inkBody(key: string) {
     const d = frRef.current?.contentDocument;
@@ -236,6 +239,7 @@ export function LayoutScreen() {
     promise.then(list => { if (riskRef.current === job) setRisks({ key, list }); });
   }
   async function renderBody(html: string, key: string) {
+    dropRisks();
     const m = await LayoutEngine.render(html, frRef.current);
     inkBody(key);
     recordBody(html, key, m.pages, frRef.current?.contentDocument);
@@ -291,6 +295,7 @@ export function LayoutScreen() {
     if (running) return; setRunning(true); const key = keyOf(pins);
     const nfig = pkg.chapters.reduce((s: number, c: any) => s + c.blocks.filter((b: any) => b.fig).length, 0), t0 = Date.now(); const done = new Set<string>();
     try {
+      dropRisks();
       const r = await LayoutEngine.optimize(essayPkg(pkg, theme, bookAccent), opts(), frRef.current, (p: any) => {
         done.add(p.figure); setBar(Math.min(100, Math.round(done.size / nfig * 100)));
         setRmsg(`그림 ${p.figure} 배치 시험 중 · 쪽 나누기 ${p.trials}회 · ${Math.round((Date.now() - t0) / 1000)}초`);
@@ -386,7 +391,9 @@ export function LayoutScreen() {
       } else {
         // 미리보기의 그림 검사가 아직 돌고 있으면 끝날 때까지 기다림(출력이 iframe 문서를 바꾸기 전에)
         const rk = inkOn && riskRef.current?.key === rendered.key ? riskRef.current : null;
+        if (rk) setOmsg('그림 색 검사를 마치는 중…');
         let riskList = rk ? await rk.promise : null;
+        if (rk) setOmsg('출력 문서를 그리는 중…');
         let r = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'print', padBlank: 0 }), fr, inkOn);
         const unit = Number(pod.pad_unit) || 2, k = padPages(r.m.pages, unit);
         if (k) r = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'print', padBlank: k }), fr, inkOn);

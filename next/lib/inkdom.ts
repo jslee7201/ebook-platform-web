@@ -131,6 +131,12 @@ export function applyInk(doc: Document, ink: Ink): InkResult {
   return out;
 }
 
+// 그림 로드·캔버스는 살아 있는 최상위 document에서(있으면). iframe 문서가 다시 그려져(srcdoc 교체) 옛 문서가
+// browsing context를 잃어도 검사가 끝까지 됨. 그림 목록은 검사 시작 때 동기적으로 모아 둠.
+function hostDoc(doc: Document): Document {
+  return typeof document !== 'undefined' ? document : doc;
+}
+
 function loadImage(doc: Document, src: string, cors: boolean): Promise<HTMLImageElement | null> {
   return new Promise(resolve => {
     const im = doc.createElement('img');
@@ -152,12 +158,13 @@ function figureNo(f: Element): string {
 async function checkImage(doc: Document, img: HTMLImageElement): Promise<FigureRisk['status']> {
   const src = img.currentSrc || img.src;
   try {
-    const im = src ? await loadImage(doc, src, true) : null;
+    const host = hostDoc(doc);
+    const im = src ? await loadImage(host, src, true) : null;
     if (!im || im.naturalWidth <= 0) return 'unreadable';
     const k = Math.min(1, 200 / Math.max(im.naturalWidth, im.naturalHeight));
     const w = Math.max(1, Math.round(im.naturalWidth * k));
     const h = Math.max(1, Math.round(im.naturalHeight * k));
-    const cv = doc.createElement('canvas');
+    const cv = host.createElement('canvas');
     cv.width = w; cv.height = h;
     const ctx = cv.getContext('2d');
     if (!ctx) return 'unreadable';
