@@ -114,3 +114,9 @@ export function figureRisk(px: Uint8ClampedArray): { satRatio: number; hues: num
   const hues = bins.filter(n => n / total >= 0.02).length;
   return { satRatio, hues, suspect: satRatio >= 0.05 && hues >= 2 };
 }
+
+// 별색이 아주 밝은지(지각 밝기 ≥ 0.75; HSL L은 순수 노랑이 0.5라 노랑을 못 잡음) — 글자색으로 쓰면 읽기 어려움.
+export function isBrightSpot(hex: string): boolean {
+  const c = parseColor(hex);
+  return !!c && (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255 >= 0.75;
+}

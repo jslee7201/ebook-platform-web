@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inkOf, parseColor, mapColor, isInkColor, figureRisk, spotTint } from '../lib/ink.ts';
+import { inkOf, isBrightSpot, parseColor, mapColor, isInkColor, figureRisk, spotTint } from '../lib/ink.ts';
 
 const ONE = { inks: 1 } as const, TWO = { inks: 2, spot: { hex: '#0f5c6e', name: 'PANTONE 3155 C' } } as const, FOUR = { inks: 4 } as const;
 
@@ -72,4 +72,10 @@ test('mapColor 2도: SAT_MIN 경계', () => {
 });
 test('inkOf: 3자리 hex', () => {
   assert.deepEqual(inkOf({ inks: 2, spot: { hex: '#0af', name: 'S' } }), { inks: 2, spot: { hex: '#0af', name: 'S' } });
+});
+
+test('isBrightSpot: 밝은 별색만 true', () => {
+  assert.equal(isBrightSpot('#ffe600'), true);
+  assert.equal(isBrightSpot('#0f5c6e'), false);
+  assert.equal(isBrightSpot('red;}'), false);
 });
