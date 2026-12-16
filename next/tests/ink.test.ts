@@ -79,3 +79,16 @@ test('isBrightSpot: 밝은 별색만 true', () => {
   assert.equal(isBrightSpot('#0f5c6e'), false);
   assert.equal(isBrightSpot('red;}'), false);
 });
+test('mapColor 2도: 흰색 근처 중립색은 별색 농도가 아니라 회색', () => {
+  const RED = { inks: 2, spot: { hex: '#b5121b', name: 'R' } } as const;
+  for (const ink of [TWO, RED]) {
+    for (const hex of ['#fafbfc', '#f3f7f8', '#f6fafb']) {
+      const m = mapColor(hex, ink)!;
+      const [r, g, b] = m.match(/\d+/g)!.map(Number);
+      assert.ok(r === g && g === b, `${hex} -> ${m}`);
+    }
+  }
+  const t = mapColor('#0f5c6e', TWO)!;
+  const [r, g, b] = t.match(/\d+/g)!.map(Number);
+  assert.ok(!(r === g && g === b), t);
+});

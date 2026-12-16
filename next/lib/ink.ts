@@ -7,6 +7,7 @@ const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 const TINTS = [100, 80, 60, 40, 20, 10];
 // 채도 기준. 계획서는 0.15였으나, 시험의 연한 청회색(217,221,229; HSL S≈0.19)이 회색으로 남아야 해서 0.2로 둠.
 const SAT_MIN = 0.2;
+const SPREAD_MIN = 16; // 흰색 근처는 HSL 채도가 부풀어 오르므로 채널 차이도 함께 본다
 
 export function inkOf(pod: Record<string, unknown> | null | undefined): Ink | null {
   const n = pod ? Number(pod.inks) : NaN;
@@ -75,7 +76,7 @@ export function mapColor(css: string, ink: Ink): string | null {
   const r = Math.round(c.r * c.a + 255 * (1 - c.a)), g = Math.round(c.g * c.a + 255 * (1 - c.a)), b = Math.round(c.b * c.a + 255 * (1 - c.a));
   const { s, l } = hsl(r, g, b);
   if (l <= 0.2) return rgbStr(0, 0, 0); // 거의 검정은 채도 무관 #000
-  if (ink.inks === 1 || !ink.spot || s < SAT_MIN) return rgbStr(l * 255, l * 255, l * 255);
+  if (ink.inks === 1 || !ink.spot || s < SAT_MIN || Math.max(r, g, b) - Math.min(r, g, b) < SPREAD_MIN) return rgbStr(l * 255, l * 255, l * 255);
   if (l <= 0.35) return spotTint(ink.spot.hex, 100);
   let best = 100, bd = Infinity;
   for (const p of TINTS) {

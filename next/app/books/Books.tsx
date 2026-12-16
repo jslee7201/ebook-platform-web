@@ -14,6 +14,7 @@ type Book = {
   book_kind: string | null; subject_field: string | null; language: string | null; author_line: string | null; isbn: string | null;
   pod: Record<string, unknown> | null; cover: Record<string, string> | null; colophon: Record<string, string> | null;
 };
+const DEFAULT_SPOT = '#0f5c6e';
 type Form = {
   title: string; work_type: string; book_kind: string; subject_field: string; language: string; author_line: string; isbn: string;
   paper_mm: string; bleed_mm: string; inks: '' | '1' | '2' | '4'; spot_hex: string; spot_name: string; pad_unit: string;
@@ -213,12 +214,12 @@ export function Books() {
                   <label htmlFor="p-paper">종이 두께(mm)</label><input id="p-paper" type="number" step="0.01" min="0" style={{ width: 90 }} value={form.paper_mm} onChange={set('paper_mm')} />
                   <label htmlFor="p-bleed">재단 여백(mm)</label><input id="p-bleed" type="number" step="0.5" min="0" style={{ width: 90 }} value={form.bleed_mm} onChange={set('bleed_mm')} />
                   <label htmlFor="p-inks">도수</label>
-                  <select id="p-inks" value={form.inks} onChange={set('inks')}>
+                  <select id="p-inks" value={form.inks} onChange={e => { const v = e.target.value as Form['inks']; setForm(f => ({ ...f, inks: v, spot_hex: v === '2' && !f.spot_hex ? DEFAULT_SPOT : f.spot_hex })); }}>
                     <option value="">도수 미지정 — 지금은 원래 색</option><option value="1">1도(먹)</option><option value="2">2도(먹+별색)</option><option value="4">4도(컬러)</option>
                   </select>
                   {form.inks === '2' && <>
                     <label htmlFor="p-spot">별색</label>
-                    <input id="p-spot" type="color" value={HEX_RE.test(form.spot_hex) && form.spot_hex.length === 7 ? form.spot_hex : '#0f5c6e'} onChange={e => setForm(f => ({ ...f, spot_hex: e.target.value }))} />
+                    <input id="p-spot" type="color" value={HEX_RE.test(form.spot_hex) && form.spot_hex.length === 7 ? form.spot_hex : DEFAULT_SPOT} onChange={e => setForm(f => ({ ...f, spot_hex: e.target.value }))} />
                     <label htmlFor="p-spotn">별색 이름</label>
                     <input id="p-spotn" style={{ width: 160 }} value={form.spot_name} onChange={set('spot_name')} placeholder="예: PANTONE 3155 C" />
                     {!form.spot_hex && <span className="note">색을 눌러 정하세요(정하지 않으면 저장할 수 없습니다).</span>}
