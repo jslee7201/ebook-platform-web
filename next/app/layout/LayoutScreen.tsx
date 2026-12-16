@@ -7,16 +7,23 @@ import { LEGACY } from '@/lib/stages';
 import { useAuth } from '@/components/AuthProvider';
 import { LayoutEngine as LE0 } from '@/lib/engine/layoutengine';
 import { PkgBuild as PB0 } from '@/lib/engine/pkgbuild';
+import { BOOK_KINDS, defaultsFor, POD_DEFAULTS, type OutputKind } from '@/lib/profiles';
+import { decorate, essayPkg, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS } from '@/lib/output';
+import { collectHeadings, countFrontPages, type BookInfo, type Heading } from '@/lib/frontmatter';
+import { padPages, spineMm, coverGeometry } from '@/lib/pod';
+import { buildCoverHtml, ebookCoverHtml, type CoverInfo } from '@/lib/cover';
 import css from './layout.module.css';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-type Book = { id: string; title: string };
+type Book = { id: string; title: string; book_kind: string | null; subject_field: string | null; language: string | null; author_line: string | null; isbn: string | null; pod: any; cover: any; colophon: any };
 type Fig = { id: string; no: string; source_files: string[] | null };
 type Img = { url: string; w: number; h: number; variant: string };
 type Final = { figure: string; same?: string; fig_page?: number; cite_page?: number; gap_before_mm?: number };
 type Turn = { page: number; next: number; turn: boolean; label: string; text: string };
 type BuildMs = { id: string; filename: string; convert_status: string; n: number };
 type Msg = { text: string; bad?: boolean } | null;
+// 마지막으로 그린 본문 미리보기(실제 그림): 그린 조건 key, 본문 쪽수, 목차용 제목·쪽, 그 HTML, 인쇄용 총 쪽수(표지 책등용)
+type Rendered = { key: string; pages: number; headings: Heading[]; bodyHtml: string; totalPrint?: number };
 
 const fmt = (t: string) => new Date(t).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' });
 const CLS: Record<string, string> = { '같은 쪽': 'ok', '같은 펼침면': '', '떨어짐': 'bad', '인용 없음': 'warn', '빈칸 40mm 넘음': 'warn', '고정': '' };
@@ -24,7 +31,13 @@ const SZ: Record<string, string> = { '': '원래 크기', fs1: '95mm', fs2: '78m
 // JS 엔진은 타입 추론이 좁아서 any로 씀
 const LayoutEngine: any = LE0;
 const PkgBuild: any = PB0;
-const DEFAULT_LAY = { template: '학습서', size: 'b5', theme: 'medical', memo: 'outer' };
+const KIND_NAME: Record<string, string> = Object.fromEntries(BOOK_KINDS.map(k => [k.key, k.name]));
+const THEME_NAME: Record<string, string> = { medical: '메디컬', classic: '클래식', modern: '모던', health: '헬스', essay: '에세이' };
+const COVER_NEED = '먼저 인쇄용 출력을 만들어 쪽수를 정해 주세요';
+const SPINE_NOTE = '책등이 6mm 미만이라 책등 글자를 넣지 않았습니다';
+const MONO_NOTE = '흑백 인쇄 설정 — 표지는 보통 컬러이니 인쇄소와 확인';
+const MONO_BODY_NOTE = '흑백 인쇄 설정 — 본문 테마의 색(제목·상자·포인트 색)은 흑백으로 인쇄됩니다. 색 구분에 기대지 않았는지 확인하세요';
+const OUT_BACK = "미리보기 창은 지금 출력 문서입니다. '현재 배치로 미리보기'를 누르면 본문만으로 돌아옵니다.";
 
 export function LayoutScreen() {
   const { session, profile } = useAuth();
@@ -32,6 +45,7 @@ export function LayoutScreen() {
   const isAdmin = profile?.role === 'admin';
 
   const [books, setBooks] = useState<Book[]>([]);
+  const [fields, setFields] = useState<Record<string, string>>({});   // 학문 분야 id → 이름
   const [cur, setCur] = useState<string | null>(null);
   const [pkgRow, setPkgRow] = useState<any>(undefined);   // undefined = 불러오는 중, null = 패키지 없음
   const [figs, setFigs] = useState<Fig[]>([]);
@@ -51,7 +65,9 @@ export function LayoutScreen() {
   const [pmsg, setPmsg] = useState<Msg>(null);
   const [bar, setBar] = useState(0);
   const [running, setRunning] = useState(false);
-  const [canPrint, setCanPrint] = useState(false);
+  const [rendered, setRendered] = useState<Rendered | null>(null);
+  const [outMode, setOutMode] = useState<OutputKind>('print');
+  const [omsg, setOmsg] = useState('');
   const [spread, setSpread] = useState(true);
   const [buildMs, setBuildMs] = useState<BuildMs[] | null>(null);
   const [buildPick, setBuildPick] = useState<Record<string, boolean>>({});
@@ -65,10 +81,11 @@ export function LayoutScreen() {
 
   // ---------- 불러오기 ----------
   useEffect(() => {
-    sb.from('books').select('id,title').order('title').then(({ data }) => {
+    sb.from('books').select('id,title,book_kind,subject_field,language,author_line,isbn,pod,cover,colophon').order('title').then(({ data }) => {
       const b = (data as Book[]) || []; setBooks(b);
       setCur(c => c || (b.find(x => x.title === '사람해부학') || b[0])?.id || null);
     });
+    sb.from('subject_fields').select('id,name').then(({ data }) => setFields(Object.fromEntries((data || []).map((f: any) => [f.id, f.name]))));
   }, []);
 
   const loadRuns = useCallback(async (book: string) => {
@@ -96,7 +113,10 @@ export function LayoutScreen() {
       sb.from('figures').select('id,no,source_files').eq('book_id', book),
     ]);
     if (curRef.current !== book) return;
-    const pr = p.data, lay = l.data || DEFAULT_LAY, fg = (f.data as Fig[]) || [];
+    // 저장한 조판 설정이 없으면 책 종류의 기본값(종류가 비어 있으면 전문서)
+    const kind = l.data ? null : (await sb.from('books').select('book_kind').eq('id', book).maybeSingle()).data?.book_kind;
+    if (curRef.current !== book) return;
+    const pr = p.data, lay = l.data || defaultsFor(kind), fg = (f.data as Fig[]) || [];
     // 그림 파일: 수정본이 원본을 덮음
     const imgs: Record<string, Img> = {};
     if (fg.length) {
@@ -111,7 +131,7 @@ export function LayoutScreen() {
     setTpl(lay.template); setSize(lay.size); setTheme(lay.theme);
     const usePins = lay.pins && (!lay.pins_package_version || lay.pins_package_version === pr?.version);
     const pn = usePins ? { ...lay.pins } : {};
-    setPins(pn); setPinsDirty(false); setReport([]); setLastState(null); setCanPrint(false); setFinal(null); setTurns(null); setBar(0);
+    setPins(pn); setPinsDirty(false); setReport([]); setLastState(null); setRendered(null); setOmsg(''); setFinal(null); setTurns(null); setBar(0);
     if (lay.pins && Object.keys(lay.pins).length && lay.pins_package_version && pr && lay.pins_package_version !== pr.version) setPmsg2(`저장된 고정 배치는 패키지 v${lay.pins_package_version} 기준이라 지금(v${pr.version})은 쓰지 않습니다.`);
     else if (Object.keys(pn).length) setPmsg2(`고정한 그림 ${Object.keys(pn).length}개: ${Object.keys(pn).join(', ')}. 자동 계산 때 이 자리·크기를 지킵니다.`);
     const want: string[] = pr?.package?.figure_files || [];
@@ -124,9 +144,23 @@ export function LayoutScreen() {
   useEffect(() => { if (cur) loadAll(cur); }, [cur, loadAll]);
 
   const pkg = pkgRow?.package;
+  const curBook = books.find(b => b.id === cur);
+  const bookAccent: string = curBook?.cover?.accent || '';
   const want: string[] = pkg?.figure_files || [];
   const have = want.filter(f => images[f]);
   const ready = !!pkg && have.length >= want.length;
+  // 미리보기를 그린 조건. 지금 조건과 다르면 그린 결과(쪽수·목차 쪽 번호)로 출력하지 않음
+  const keyOf = (pn: Record<string, any>) => layoutKey({ tpl, size, theme, pins: pn, pkgVersion: pkgRow?.version ?? null, bookId: cur, ...(theme === 'essay' ? { accent: bookAccent } : {}) });
+  const curKey = keyOf(pins);
+  const stale = !!rendered && rendered.key !== curKey;
+  // 표지 펼침면 계산: 이 미리보기 조건으로 만든 인쇄용 출력의 총 쪽수가 있을 때만
+  const coverCalc = (() => {
+    const z = pkg?.sizes?.[size];
+    if (!rendered?.totalPrint || stale || !z || !curBook) return null;
+    const pod = { ...POD_DEFAULTS, ...(curBook.pod || {}) }, paper = Number(pod.paper_mm) || 0;
+    const s = spineMm(rendered.totalPrint, paper), g = coverGeometry({ w: z.w, h: z.h }, s, Number(pod.bleed_mm) || 0);
+    return { g, mono: pod.color === 'mono', text: `총 ${rendered.totalPrint}쪽 × 종이 ${paper}mm ÷ 2 = 책등 ${s}mm, 표지 ${g.widthMm}×${g.heightMm}mm` };
+  })();
 
   // ---------- 펼침면 미리보기 ----------
   // 첫 쪽(표지)은 오른쪽에 혼자, 이후 짝수 쪽 왼쪽·홀수 쪽 오른쪽. 오른쪽 쪽 끝 주황 띠 = 넘김, 빨간 테두리 = 문제 자리
@@ -163,33 +197,44 @@ export function LayoutScreen() {
   const baseState = () => ({ order: Object.fromEntries(pkg.chapters.map((c: any) => [c.id, c.blocks.map((_: any, i: number) => i)])), sizeCls: {} });
   const chapterOf = (no: string) => pkg.chapters.find((c: any) => c.blocks.some((b: any) => b.fig === no));
 
-  async function rerender(st: any, note?: string) {
+  // 실제 그림으로 본문 미리보기를 그리고, 그때의 조건·쪽수·제목 쪽 번호·HTML을 기록(출력·목차가 씀)
+  function recordBody(html: string, key: string, pages: number, d: Document | null | undefined) {
+    setRendered({ key, pages, headings: d ? collectHeadings(d) : [], bodyHtml: html });
+  }
+  async function renderBody(html: string, key: string) {
+    const m = await LayoutEngine.render(html, frRef.current);
+    recordBody(html, key, m.pages, frRef.current?.contentDocument);
+    return m;
+  }
+
+  async function rerender(st: any, note?: string, pn?: Record<string, any>) {
     setRunning(true); setRmsg('다시 쪽을 나누는 중…');
     try {
-      const m = await LayoutEngine.render(LayoutEngine.buildHtml(pkg, opts(), st), frRef.current);
-      setFinal(LayoutEngine.evaluate(pkg, m)); showTurns(LayoutEngine.turnReport(m)); setCanPrint(true);
+      const m = await renderBody(decorate(LayoutEngine.buildHtml(pkg, opts(), st), { theme, accent: bookAccent }), pn ? keyOf(pn) : curKey);
+      setFinal(LayoutEngine.evaluate(pkg, m)); showTurns(LayoutEngine.turnReport(m));
       setRmsg(`${m.pages}쪽` + (note ? ' · ' + note : ''));
     } catch (err: any) { setRmsg('쪽 나누기 실패: ' + err.message); }
     setRunning(false);
   }
 
   function markPinned(st: any, no: string) {
-    setPins(p => ({ ...p, [no]: LayoutEngine.pinOf(st, chapterOf(no), no) })); setPinsDirty(true);
+    const pn = { ...pins, [no]: LayoutEngine.pinOf(st, chapterOf(no), no) };
+    setPins(pn); setPinsDirty(true); return pn;
   }
 
   async function move(no: string, d: number) {
     if (running || !pkg) return;
     const r = LayoutEngine.nudge(lastState || baseState(), chapterOf(no), no, d);
-    setLastState(r.st); markPinned(r.st, no);
-    await rerender(r.st, `그림 ${no}을 ${d < 0 ? '앞으로' : '뒤로'} 한 블록 옮겼습니다` + (r.crossed ? ` (제목(${r.crossed})을 넘었습니다. 다른 절로 들어가지 않았는지 확인하세요)` : ''));
+    setLastState(r.st); const pn = markPinned(r.st, no);
+    await rerender(r.st, `그림 ${no}을 ${d < 0 ? '앞으로' : '뒤로'} 한 블록 옮겼습니다` + (r.crossed ? ` (제목(${r.crossed})을 넘었습니다. 다른 절로 들어가지 않았는지 확인하세요)` : ''), pn);
   }
   async function resize(no: string, v: string) {
     if (!pkg || running) return;
     const base = lastState || baseState();
     const st = { ...base, sizeCls: { ...base.sizeCls } };
     if (v) st.sizeCls[no] = v; else delete st.sizeCls[no];
-    setLastState(st); markPinned(st, no);
-    await rerender(st, `그림 ${no} 크기를 바꿨습니다`);
+    setLastState(st); const pn = markPinned(st, no);
+    await rerender(st, `그림 ${no} 크기를 바꿨습니다`, pn);
   }
   function togglePin(no: string, on: boolean) {
     if (!pkg) return;
@@ -208,10 +253,10 @@ export function LayoutScreen() {
   function clearPins() { setPins({}); setPinsDirty(true); setPmsg2('고정을 모두 풀었습니다 (저장 전). 다음 자동 계산은 모든 그림을 다시 찾습니다.'); }
 
   async function run() {
-    if (running) return; setRunning(true);
+    if (running) return; setRunning(true); const key = keyOf(pins);
     const nfig = pkg.chapters.reduce((s: number, c: any) => s + c.blocks.filter((b: any) => b.fig).length, 0), t0 = Date.now(); const done = new Set<string>();
     try {
-      const r = await LayoutEngine.optimize(pkg, opts(), frRef.current, (p: any) => {
+      const r = await LayoutEngine.optimize(essayPkg(pkg, theme, bookAccent), opts(), frRef.current, (p: any) => {
         done.add(p.figure); setBar(Math.min(100, Math.round(done.size / nfig * 100)));
         setRmsg(`그림 ${p.figure} 배치 시험 중 · 쪽 나누기 ${p.trials}회 · ${Math.round((Date.now() - t0) / 1000)}초`);
       }, pins);
@@ -220,11 +265,12 @@ export function LayoutScreen() {
       const sum: Record<string, number> = summarize(r.final);
       sum['넘김 문제'] = r.turns.filter((x: Turn) => x.turn).length; sum['펼침면 안 끊김'] = r.turns.filter((x: Turn) => !x.turn).length; if (r.track?.length) sum['줄 조정 문단'] = r.track.length;
       setRmsg(`완료: ${r.pages}쪽 · 쪽 나누기 ${r.trials}회 · ${secs}초. 실제 그림으로 미리보기를 만드는 중…`);
-      const mr = await LayoutEngine.render(LayoutEngine.buildHtml(pkg, opts(), r.state), frRef.current);   // 측정은 빈 그림으로 했으니 실제 그림으로 다시 그림
+      const html = decorate(LayoutEngine.buildHtml(pkg, opts(), r.state), { theme, accent: bookAccent });
+      const mr = await LayoutEngine.render(html, frRef.current); recordBody(html, key, mr.pages, frRef.current?.contentDocument);   // 측정은 빈 그림으로 했으니 실제 그림으로 다시 그림
       showTurns(LayoutEngine.turnReport(mr));
       setRmsg(`완료: ${r.pages}쪽 · 쪽 나누기 ${r.trials}회 · ${secs}초. 미리보기에 최종 배치가 나와 있습니다.`);
       await sb.from('layout_runs').insert({ book_id: cur, package_version: pkgRow.version, settings: { template: tpl, size, theme }, pages: r.pages, trials: r.trials, seconds: secs, summary: sum, figures: r.final.map((f: Final) => ({ ...f, ...(r.report.find((x: any) => x.figure === f.figure) || {}) })), state: { ...r.state, turns: r.turns }, engine: 'layoutengine ' + LayoutEngine.version + ' / pagedjs 0.4.3', run_by: uid });
-      setCanPrint(true); if (cur) await loadRuns(cur);
+      if (cur) await loadRuns(cur);
     } catch (e: any) { setRmsg('계산하지 못했습니다: ' + e.message); }
     setRunning(false);
   }
@@ -238,10 +284,10 @@ export function LayoutScreen() {
       setLastState(st);
     }
     try {
-      const m = await LayoutEngine.render(LayoutEngine.buildHtml(pkg, opts(), st || {}), frRef.current);
+      const m = await renderBody(decorate(LayoutEngine.buildHtml(pkg, opts(), st || {}), { theme, accent: bookAccent }), curKey);
       const fn = pkg.chapters.flatMap((c: any) => c.blocks.filter((b: any) => b.fig).map((b: any) => ({ figure: b.fig, ...LayoutEngine.scoreFig(b.fig, m)[1] })));
       setFinal(fn); setReport([]); showTurns(LayoutEngine.turnReport(m));
-      setRmsg(`${m.pages}쪽 (${st ? '계산·고정한 배치' : '기본 배치: 그림은 첫 인용 문단 뒤'})`); setCanPrint(true);
+      setRmsg(`${m.pages}쪽 (${st ? '계산·고정한 배치' : '기본 배치: 그림은 첫 인용 문단 뒤'})`); setOmsg('');
     } catch (e: any) { setRmsg('미리보기 실패: ' + e.message); }
   }
 
@@ -249,6 +295,68 @@ export function LayoutScreen() {
   function print() {
     const fr = frRef.current; const s = fr?.contentDocument?.getElementById('__spread'); const keep = s?.textContent;
     if (s) s.textContent = ''; fr?.contentWindow?.print(); if (s) s.textContent = keep ?? '';
+  }
+
+  // ---------- 출력: 마지막 본문 미리보기(rendered)에 앞부분을 붙여 그림 → 인쇄 창 ----------
+  // 출력 문서를 그리고, 쪽 나누기 뒤에만 먹는 규칙(쪽 번호·빈 쪽 머리 칸)을 #__outpost로 넣음
+  async function renderOutput(html: string, fr: HTMLIFrameElement) {
+    const m = await LayoutEngine.render(html, fr);
+    const d = fr.contentDocument;
+    if (d?.head) {
+      let s = d.getElementById('__outpost') as HTMLStyleElement | null;
+      if (!s) { s = d.createElement('style'); s.id = '__outpost'; d.head.appendChild(s); }
+      s.textContent = OUTPUT_POST_CSS;
+    }
+    return m;
+  }
+  // 앞표지 그림(책 정보에서 올린 것): 출력할 때만 서명 주소를 받음
+  async function frontImageUrl(): Promise<string> {
+    const path = curBook?.cover?.front_image_path;
+    if (!path) return '';
+    const { data, error } = await sb.storage.from('figure-images').createSignedUrl(path, 3600);
+    if (error || !data?.signedUrl) throw new Error('앞표지 그림 주소를 받지 못했습니다' + (error ? ': ' + error.message : ''));
+    return data.signedUrl;
+  }
+  async function makeOutput() {
+    const fr = frRef.current;
+    if (!rendered || stale || running || !fr || !curBook) return;
+    const pod = { ...POD_DEFAULTS, ...(curBook.pod || {}) };
+    const book: BookInfo = { title: curBook.title, subtitle: curBook.cover?.subtitle || '', author_line: curBook.author_line || '', imprint: pkg?.imprint || '', isbn: curBook.isbn || '', colophon: curBook.colophon || {}, lang: (curBook.language || pkg?.lang) === 'en' ? 'en' : 'ko' };
+    const z = pkg?.sizes?.[size];
+    if (!z) { setOmsg(`판형(${size}) 크기를 패키지에서 찾지 못했습니다.`); return; }
+    if (outMode === 'cover' && !coverCalc) { setOmsg(COVER_NEED); return; }
+    const o = { book, headings: rendered.headings, sizeMm: { w: z.w, h: z.h }, bleedMm: Number(pod.bleed_mm) || 0 };
+    const coverInfo = async (): Promise<CoverInfo> => ({ ...book, back_text: curBook.cover?.back_text || '', accent: curBook.cover?.accent || '', imageUrl: await frontImageUrl() });
+    setRunning(true); setOmsg('출력 문서를 그리는 중…');
+    try {
+      if (outMode === 'cover') {
+        const ci = coverCalc as NonNullable<typeof coverCalc>;
+        const { html, spineText } = buildCoverHtml(await coverInfo(), ci.g, pkg?.font_link || '');
+        const m = await LayoutEngine.render(html, fr);
+        setOmsg(`표지 펼침면: ${ci.text}.` + (m.pages === 1 ? '' : ` — 표지가 ${m.pages}쪽으로 나뉘었습니다(1쪽이어야 함). 확인해 주세요.`) +
+          (spineText ? '' : ` ${SPINE_NOTE}.`) + (ci.mono ? ` ${MONO_NOTE}.` : '') +
+          ` 바코드는 넣지 않았습니다(인쇄소·ISBN 기관 바코드 사용). 인쇄 창에서 'PDF로 저장'을 고르세요(용지 크기는 표지 크기 그대로). ${OUT_BACK}`);
+      } else if (outMode === 'ebook') {
+        const m = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'ebook', padBlank: 0, ebookCover: ebookCoverHtml(await coverInfo()) }), fr);
+        setOmsg(`PDF e-book: 표지·앞부분 ${countFrontPages(fr.contentDocument!)}쪽 + 본문 ${rendered.pages}쪽 = 총 ${m.pages}쪽 (재단선 없음). 인쇄 창에서 'PDF로 저장'을 고르세요. ${OUT_BACK}`);
+      } else {
+        let m = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'print', padBlank: 0 }), fr);
+        const unit = Number(pod.pad_unit) || 2, k = padPages(m.pages, unit);
+        if (k) m = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'print', padBlank: k }), fr);
+        const s = printSummary({ total: m.pages, front: countFrontPages(fr.contentDocument!), pad: k, bodyPreview: rendered.pages, unit });
+        setRendered(r => r && { ...r, totalPrint: s.total });
+        setOmsg(`인쇄용(POD): ${s.text}` + (s.ok ? '' : ` — 본문 쪽수가 미리보기(${rendered.pages}쪽)와 다릅니다. 확인해 주세요.`) + ` 인쇄 창에서 'PDF로 저장'을 고르세요(재단 여백 ${o.bleedMm}mm·재단선 포함). ${OUT_BACK}`);
+      }
+      print();
+    } catch (e: any) { setOmsg('출력하지 못했습니다: ' + e.message); }
+    setRunning(false);
+  }
+
+  // 책 종류 기본값으로 되돌리기: 값만 바꿈(저장은 '설정 저장')
+  function resetToKind() {
+    const d = defaultsFor(curBook?.book_kind);
+    setTpl(d.template); setSize(d.size); setTheme(d.theme);
+    setRmsg(`${KIND_NAME[curBook?.book_kind || ''] || '전문서'} 기본값(${d.template} · ${pkg?.sizes?.[d.size]?.label || d.size} · ${THEME_NAME[d.theme]})으로 바꿨습니다. 남기려면 '설정 저장'을 누르세요.`);
   }
 
   async function saveSettings() {
@@ -374,6 +482,12 @@ export function LayoutScreen() {
 
         <section className="card" aria-labelledby="s-h">
           <h2 id="s-h">조판 설정</h2>
+          {curBook && (
+            <div className="row">
+              <span className="note">책 종류: {curBook.book_kind ? KIND_NAME[curBook.book_kind] || curBook.book_kind : '미지정(전문서 기본값)'} · 분야: {curBook.subject_field ? fields[curBook.subject_field] || curBook.subject_field : '미지정'} (책 정보에서 바꿈)</span>
+              <button className="btn ghost" type="button" disabled={running} onClick={resetToKind}>종류 기본값으로 되돌리기</button>
+            </div>
+          )}
           <div className="form">
             <label htmlFor="tpl">템플릿</label>
             <select id="tpl" value={tpl} onChange={e => setTpl(e.target.value)}><option value="학습서">학습서 (바깥쪽 메모 칸)</option><option value="일반">일반</option></select>
@@ -382,7 +496,7 @@ export function LayoutScreen() {
               {pkg ? Object.entries(pkg.sizes).map(([k, v]: [string, any]) => <option key={k} value={k}>{v.label}</option>) : <option value="b5">4×6배판</option>}
             </select>
             <label htmlFor="theme">디자인</label>
-            <select id="theme" value={theme} onChange={e => setTheme(e.target.value)}><option value="medical">메디컬</option><option value="classic">클래식</option><option value="modern">모던</option><option value="health">헬스</option></select>
+            <select id="theme" value={theme} onChange={e => setTheme(e.target.value)}><option value="medical">메디컬</option><option value="classic">클래식</option><option value="modern">모던</option><option value="health">헬스</option><option value="essay">에세이</option></select>
             <label>그림 규칙</label><span className="note">같은 쪽 우선 → 같은 펼침면. 자리 ±4블록, 크기는 조금만 줄임(학습서 95·78mm, 일반 92·84mm), 절 제목은 넘지 않음</span>
             <label>넘김 자리</label><span className="note"><b>쪽 넘김(오른쪽 쪽 끝)을 그림 같은 쪽보다 앞세움</b>: 쪽 아래 소제목, 갈라진 상자·표·목록, 한 줄만 남은 문단, 끊긴 문장을 줄이도록 그림 자리·크기를 고름. 그림은 같은 펼침면까지만 양보</span>
           </div>
@@ -390,8 +504,28 @@ export function LayoutScreen() {
             <button className="btn ghost" type="button" disabled={running} onClick={saveSettings}>설정 저장</button>
             <button className="btn" type="button" disabled={!ready || running} onClick={run}>그림 배치 계산</button>
             <button className="btn ghost" type="button" disabled={!ready || running} onClick={preview}>현재 배치로 미리보기</button>
-            <button className="btn ghost" type="button" disabled={!canPrint} onClick={print}>인쇄·PDF 저장</button>
           </div>
+          <div className="row">
+            <label className="note" htmlFor="out">출력</label>
+            <select id="out" value={outMode} onChange={e => setOutMode(e.target.value as OutputKind)}>
+              <option value="print">인쇄용 POD 본문 PDF</option>
+              <option value="ebook">PDF e-book</option>
+              <option value="cover">표지 펼침면</option>
+            </select>
+            <button className="btn" type="button" disabled={!rendered || stale || running || (outMode === 'cover' && !coverCalc)} onClick={makeOutput}>출력 만들기</button>
+            {!rendered && <span className="note">먼저 미리보기를 그려 주세요(그림 배치 계산 또는 현재 배치로 미리보기).</span>}
+            {rendered && !stale && outMode === 'cover' && !coverCalc && <span className="note">{COVER_NEED}</span>}
+          </div>
+          {outMode === 'cover' && coverCalc && (
+            <div className="note">
+              {coverCalc.text}
+              {coverCalc.g.spineMm < 6 && <><br />{SPINE_NOTE}</>}
+              {coverCalc.mono && <><br />{MONO_NOTE}</>}
+            </div>
+          )}
+          {outMode !== 'cover' && curBook && (curBook.pod?.color ?? POD_DEFAULTS.color) === 'mono' && <div className="note">{MONO_BODY_NOTE}</div>}
+          {stale && <div className="msg bad">설정이 바뀌었습니다. 미리보기를 다시 그려 주세요</div>}
+          {omsg && <div className="note" aria-live="polite">{omsg}</div>}
           <div className={css.prog} aria-hidden="true"><i style={{ width: bar + '%' }} /></div>
           <div className="note" aria-live="polite">{rmsg}</div>
         </section>
