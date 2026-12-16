@@ -46,6 +46,7 @@ test('mapColor 2도: 연한 상자 바탕은 별색 옅은 농도, 회색은 회
   assert.ok(Math.abs(g.r - g.b) <= 1);
 });
 test('isInkColor', () => {
+  assert.equal(isInkColor('rgba(0, 0, 0, 0.5)', ONE), false);
   assert.equal(isInkColor('rgb(10, 10, 10)', ONE), true);
   assert.equal(isInkColor('rgb(10, 10, 20)', ONE), false);
   assert.equal(isInkColor(spotTint('#0f5c6e', 20), TWO), true);

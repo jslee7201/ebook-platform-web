@@ -91,6 +91,7 @@ export function isInkColor(css: string, ink: Ink): boolean {
   const c = parseColor(css);
   if (!c) return false;
   if (c.a === 0) return true;
+  if (c.a < 0.999) return false; // 반투명은 불투명으로 합치기 전까지 도수 색이 아님
   if (Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b) <= 1) return true;
   if (ink.inks === 1 || !ink.spot) return false;
   return TINTS.some(p => {

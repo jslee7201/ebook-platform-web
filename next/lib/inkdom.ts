@@ -5,7 +5,7 @@ export type InkResult = { changed: number; residual: { what: string; value: stri
 export type FigureRisk = { no: string; caption: string; status: 'suspect' | 'ok' | 'unreadable' };
 
 const COLOR_PROPS = ['color', 'background-color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color', 'outline-color', 'text-decoration-color', 'column-rule-color'];
-const SVG_PROPS = ['fill', 'stroke'];
+const SVG_PROPS = ['fill', 'stroke', 'stop-color'];
 const PSEUDOS = ['::before', '::after', '::marker'];
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const MAX_RESIDUAL = 50;
@@ -31,20 +31,55 @@ function hasGraphic(bg: string): boolean {
   return /gradient\(|url\(/i.test(bg);
 }
 
+type Rec = { el: Element; props: [string, string][]; pseudos: { ps: string; props: [string, string][] }[] };
+
 export function applyInk(doc: Document, ink: Ink): InkResult {
   const out: InkResult = { changed: 0, residual: [] };
   if (ink.inks === 4) return out;
   const win = doc.defaultView;
-  if (!win) return out;
+  if (!win || !doc.body) return out;
   const seen = new Set<string>();
   const addResidual = (what: string, key: string, value: string) => {
-    const k = key + '|' + value;
+    const k = key + '|' + value; // 전체 값으로 중복 판정, 표시만 줄임
     if (out.residual.length >= MAX_RESIDUAL || seen.has(k)) return;
     seen.add(k);
-    out.residual.push({ what, value });
+    out.residual.push({ what, value: value.length > 120 ? value.slice(0, 120) + '…' : value });
+  };
+  // 값이 색이면 [속성, 현재값]으로 모은다(쓰기 없음). 도수 안 색은 제외.
+  const need = (cs: CSSStyleDeclaration, prop: string, list: [string, string][]) => {
+    const cur = cs.getPropertyValue(prop);
+    if (!cur || cur === 'none' || !drawn(cs, prop) || isInkColor(cur, ink)) return;
+    list.push([prop, cur]);
   };
 
-  // 기존 가상 요소 규칙 보존(두 번 불러도 같은 결과): 선택자 → 본문
+  // --- 읽기 단계: 쓰기 없이 계산 색만 수집 ---
+  const recs: Rec[] = [];
+  const bodyEls = [doc.body as Element, ...Array.from(doc.body.querySelectorAll('*'))];
+  for (const el of bodyEls) {
+    if (/^(style|script|link|meta|title)$/i.test(el.tagName)) continue;
+    const isSvg = el.namespaceURI === SVG_NS;
+    const cs = win.getComputedStyle(el);
+    const rec: Rec = { el, props: [], pseudos: [] };
+    if (isSvg) { need(cs, 'color', rec.props); for (const p of SVG_PROPS) need(cs, p, rec.props); }
+    else for (const p of COLOR_PROPS) need(cs, p, rec.props);
+    const bgi = cs.getPropertyValue('background-image');
+    if (hasGraphic(bgi)) addResidual(describe(el) + ' background-image', 'background-image', bgi);
+    if (!isSvg) {
+      for (const ps of PSEUDOS) {
+        if (ps === '::marker') { if (cs.getPropertyValue('display') !== 'list-item') continue; }
+        const pcs = win.getComputedStyle(el, ps);
+        if (ps !== '::marker') { const ct = pcs.getPropertyValue('content'); if (!ct || ct === 'none' || ct === 'normal') continue; }
+        const pp: [string, string][] = [];
+        for (const p of ps === '::marker' ? ['color'] : COLOR_PROPS) need(pcs, p, pp);
+        if (pp.length) rec.pseudos.push({ ps, props: pp });
+        const pbg = pcs.getPropertyValue('background-image');
+        if (hasGraphic(pbg)) addResidual(describe(el, ps) + ' background-image', 'background-image', pbg);
+      }
+    }
+    if (rec.props.length || rec.pseudos.length) recs.push(rec);
+  }
+
+  // --- 쓰기 단계 ---
   const rules = new Map<string, string>();
   const old = doc.getElementById(STYLE_ID);
   if (old && old.textContent) {
@@ -56,66 +91,34 @@ export function applyInk(doc: Document, ink: Ink): InkResult {
   let nextIdx = 1;
   doc.querySelectorAll('[data-ink-i]').forEach(e => { nextIdx = Math.max(nextIdx, Number(e.getAttribute('data-ink-i')) + 1 || 1); });
 
-  const all = doc.querySelectorAll('*');
-  for (let n = 0; n < all.length; n++) {
-    const el = all[n];
-    if (el.closest('head') || /^(style|script|link|meta|title)$/i.test(el.tagName)) continue;
-    const isSvg = el.namespaceURI === SVG_NS;
-    const cs = win.getComputedStyle(el);
-    const props = isSvg ? [...COLOR_PROPS.slice(0, 1), ...SVG_PROPS] : COLOR_PROPS;
-    for (const prop of props) {
-      const cur = cs.getPropertyValue(prop);
-      if (!cur || !drawn(cs, prop) || isInkColor(cur, ink)) continue;
+  for (const rec of recs) {
+    const el = rec.el;
+    for (const [prop, cur] of rec.props) {
       const v = mapColor(cur, ink);
-      if (!v) continue;
-      (el as HTMLElement).style.setProperty(prop, v, 'important');
-      out.changed++;
-      if (!isInkColor(v, ink)) addResidual(describe(el) + ' ' + prop, prop, v);
+      if (v) { (el as HTMLElement).style.setProperty(prop, v, 'important'); out.changed++; if (!isInkColor(v, ink)) addResidual(describe(el) + ' ' + prop, prop, v); }
+      else addResidual(describe(el) + ' ' + prop, prop, cur); // oklch·lab·color-mix·url(#…) 등 읽지 못한 색
     }
-    const bgi = cs.getPropertyValue('background-image');
-    if (hasGraphic(bgi)) addResidual(describe(el) + ' background-image', 'background-image', bgi.slice(0, 120));
-
-    if (isSvg) continue;
-    for (const ps of PSEUDOS) {
-      const pcs = win.getComputedStyle(el, ps);
-      const content = pcs.getPropertyValue('content');
-      if (ps === '::marker') { if (cs.getPropertyValue('display') !== 'list-item') continue; }
-      else if (!content || content === 'none' || content === 'normal') continue;
+    for (const { ps, props } of rec.pseudos) {
       const decl: string[] = [];
-      for (const prop of ps === '::marker' ? ['color'] : COLOR_PROPS) {
-        const cur = pcs.getPropertyValue(prop);
-        if (!cur || !drawn(pcs, prop) || isInkColor(cur, ink)) continue;
+      for (const [prop, cur] of props) {
         const v = mapColor(cur, ink);
-        if (!v) continue;
-        decl.push(`${prop}:${v}!important`);
-        out.changed++;
+        if (v) { decl.push(`${prop}:${v}!important`); out.changed++; }
+        else addResidual(describe(el, ps) + ' ' + prop, prop, cur);
       }
-      if (decl.length) {
-        let idx = el.getAttribute('data-ink-i');
-        if (!idx) { idx = String(nextIdx++); el.setAttribute('data-ink-i', idx); }
-        const sel = `[data-ink-i="${idx}"]${ps}`;
-        const prev = rules.get(sel);
-        // 같은 속성은 새 값이 이긴다
-        const merged = new Map<string, string>();
-        for (const d of (prev ? prev.split(';') : []).concat(decl)) { const k = d.split(':')[0]; if (k) merged.set(k, d); }
-        rules.set(sel, [...merged.values()].join(';'));
-      }
-      const pbg = pcs.getPropertyValue('background-image');
-      if (hasGraphic(pbg)) addResidual(describe(el, ps) + ' background-image', 'background-image', pbg.slice(0, 120));
-      for (const prop of ps === '::marker' ? ['color'] : COLOR_PROPS) {
-        const cur = pcs.getPropertyValue(prop);
-        if (!cur || !drawn(pcs, prop)) continue;
-        const v = mapColor(cur, ink);
-        const fin = isInkColor(cur, ink) ? cur : v;
-        if (fin && !isInkColor(fin, ink)) addResidual(describe(el, ps) + ' ' + prop, prop, fin);
-      }
+      if (!decl.length) continue;
+      let idx = el.getAttribute('data-ink-i');
+      if (!idx) { idx = String(nextIdx++); el.setAttribute('data-ink-i', idx); }
+      const sel = `[data-ink-i="${idx}"][data-ink-i="${idx}"]${ps}`; // 특이도 보강
+      const prev = rules.get(sel);
+      const merged = new Map<string, string>();
+      for (const dd of (prev ? prev.split(';') : []).concat(decl)) { const k = dd.split(':')[0]; if (k) merged.set(k, dd); }
+      rules.set(sel, [...merged.values()].join(';'));
     }
   }
 
-  // 가상 요소 규칙·그림 흑백·그림자 제거 스타일시트
   const lines = [
     '*,*::before,*::after{box-shadow:none!important;text-shadow:none!important}',
-    'figure img{filter:grayscale(1)!important}',
+    'figure img{filter:grayscale(1)!important}', // 기존 filter가 있으면 덮어씀(단순함 우선)
   ];
   rules.forEach((body, sel) => lines.push(`${sel}{${body}}`));
   let st = doc.getElementById(STYLE_ID) as HTMLStyleElement | null;
@@ -132,7 +135,7 @@ function loadImage(doc: Document, src: string, cors: boolean): Promise<HTMLImage
   return new Promise(resolve => {
     const im = doc.createElement('img');
     if (cors) im.crossOrigin = 'anonymous';
-    const timer = setTimeout(() => resolve(null), 15000);
+    const timer = setTimeout(() => resolve(null), 8000);
     im.onload = () => { clearTimeout(timer); resolve(im); };
     im.onerror = () => { clearTimeout(timer); resolve(null); };
     im.src = src;
@@ -146,42 +149,52 @@ function figureNo(f: Element): string {
   return (b?.textContent || '').replace(/[^\d.\-A-Za-z]/g, '') || '?';
 }
 
+async function checkImage(doc: Document, img: HTMLImageElement): Promise<FigureRisk['status']> {
+  const src = img.currentSrc || img.src;
+  try {
+    const im = src ? await loadImage(doc, src, true) : null;
+    if (!im || im.naturalWidth <= 0) return 'unreadable';
+    const k = Math.min(1, 200 / Math.max(im.naturalWidth, im.naturalHeight));
+    const w = Math.max(1, Math.round(im.naturalWidth * k));
+    const h = Math.max(1, Math.round(im.naturalHeight * k));
+    const cv = doc.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return 'unreadable';
+    ctx.drawImage(im, 0, 0, w, h);
+    return figureRisk(ctx.getImageData(0, 0, w, h).data).suspect ? 'suspect' : 'ok';
+  } catch { return 'unreadable'; } // 오염된 캔버스(SecurityError) 등
+}
+
 export async function figureRisks(doc: Document): Promise<FigureRisk[]> {
-  const out: FigureRisk[] = [];
+  const items: { no: string; caption: string; imgs: HTMLImageElement[] }[] = [];
   const done = new Set<string>();
-  const figs = Array.from(doc.querySelectorAll('figure'));
-  for (const f of figs) {
+  Array.from(doc.querySelectorAll('figure')).forEach((f, i) => {
     const imgs = Array.from(f.querySelectorAll('img'));
-    if (!imgs.length) continue;
-    const no = figureNo(f);
-    if (done.has(no)) continue; // 쪽을 넘어 쪼개진 조각 중복 방지
+    if (!imgs.length) return;
+    let no = figureNo(f);
+    if (no === '?') no = '?' + i;
+    if (done.has(no)) return; // 쪽을 넘어 쪼개진 조각 중복 방지
     done.add(no);
     const cap = f.querySelector('figcaption');
     let caption = (cap?.textContent || '').trim();
     const label = (cap?.querySelector('b')?.textContent || '').trim();
     if (label && caption.startsWith(label)) caption = caption.slice(label.length).trim();
-    let status: FigureRisk['status'] = 'ok';
-    for (const img of imgs) {
-      const src = img.currentSrc || img.src;
-      let st: FigureRisk['status'] = 'unreadable';
-      try {
-        const im = src ? await loadImage(doc, src, true) : null;
-        if (im && im.naturalWidth > 0) {
-          const k = 200 / Math.max(im.naturalWidth, im.naturalHeight);
-          const w = Math.max(1, Math.round(im.naturalWidth * Math.min(1, k)));
-          const h = Math.max(1, Math.round(im.naturalHeight * Math.min(1, k)));
-          const cv = doc.createElement('canvas');
-          cv.width = w; cv.height = h;
-          const ctx = cv.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(im, 0, 0, w, h);
-            st = figureRisk(ctx.getImageData(0, 0, w, h).data).suspect ? 'suspect' : 'ok';
-          }
-        }
-      } catch { st = 'unreadable'; } // 오염된 캔버스(SecurityError) 등
-      if (st === 'suspect' || (st === 'unreadable' && status === 'ok')) status = st;
+    items.push({ no, caption, imgs });
+  });
+  const out: FigureRisk[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      let status: FigureRisk['status'] = 'ok';
+      for (const img of items[i].imgs) {
+        const st = await checkImage(doc, img);
+        if (st === 'suspect' || (st === 'unreadable' && status === 'ok')) status = st;
+      }
+      out[i] = { no: items[i].no, caption: items[i].caption, status };
     }
-    out.push({ no, caption, status });
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
   return out;
 }
