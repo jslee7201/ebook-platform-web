@@ -31,7 +31,7 @@ const THEME_NAME: Record<string, string> = { medical: '메디컬', classic: '클
 
 const EMPTY: Form = {
   title: '', work_type: '번역서', book_kind: '', subject_field: '', language: 'ko', author_line: '', isbn: '',
-  paper_mm: String(POD_DEFAULTS.paper_mm), bleed_mm: String(POD_DEFAULTS.bleed_mm), color: POD_DEFAULTS.color, pad_unit: String(POD_DEFAULTS.pad_unit),
+  paper_mm: String(POD_DEFAULTS.paper_mm), bleed_mm: String(POD_DEFAULTS.bleed_mm), color: 'mono', pad_unit: String(POD_DEFAULTS.pad_unit),
   subtitle: '', back_text: '', accent: '', front_image_path: '', col: {},
 };
 
@@ -41,7 +41,7 @@ function toForm(b: Book): Form {
   return {
     title: b.title, work_type: b.work_type ?? '번역서', book_kind: b.book_kind ?? '', subject_field: b.subject_field ?? '',
     language: b.language ?? 'ko', author_line: b.author_line ?? '', isbn: b.isbn ?? '',
-    paper_mm: String(pod.paper_mm), bleed_mm: String(pod.bleed_mm), color: String(pod.color), pad_unit: String(pod.pad_unit),
+    paper_mm: String(pod.paper_mm), bleed_mm: String(pod.bleed_mm), color: String((pod as Record<string, unknown>).color ?? 'mono'), pad_unit: String(pod.pad_unit),
     subtitle: c.subtitle ?? '', back_text: c.back_text ?? '', accent: c.accent ?? '', front_image_path: c.front_image_path ?? '',
     col: { ...(b.colophon ?? {}) },
   };

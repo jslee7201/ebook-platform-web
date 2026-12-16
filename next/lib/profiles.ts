@@ -29,4 +29,4 @@ export function defaultsFor(kind: string | null | undefined): KindDefaults {
   return { ...d, outputs: [...d.outputs] };
 }
 
-export const POD_DEFAULTS = { paper_mm: 0.1, bleed_mm: 3, color: 'mono', binding: 'perfect', pad_unit: 2 };
+export const POD_DEFAULTS = { paper_mm: 0.1, bleed_mm: 3, binding: 'perfect', pad_unit: 2 };

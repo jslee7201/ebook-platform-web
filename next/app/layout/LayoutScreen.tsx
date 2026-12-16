@@ -8,6 +8,7 @@ import { useAuth } from '@/components/AuthProvider';
 import { LayoutEngine as LE0 } from '@/lib/engine/layoutengine';
 import { PkgBuild as PB0 } from '@/lib/engine/pkgbuild';
 import { BOOK_KINDS, defaultsFor, POD_DEFAULTS, type OutputKind } from '@/lib/profiles';
+import { inkOf } from '@/lib/ink';
 import { decorate, essayPkg, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS } from '@/lib/output';
 import { collectHeadings, countFrontPages, type BookInfo, type Heading } from '@/lib/frontmatter';
 import { padPages, spineMm, coverGeometry } from '@/lib/pod';
@@ -159,7 +160,7 @@ export function LayoutScreen() {
     if (!rendered?.totalPrint || stale || !z || !curBook) return null;
     const pod = { ...POD_DEFAULTS, ...(curBook.pod || {}) }, paper = Number(pod.paper_mm) || 0;
     const s = spineMm(rendered.totalPrint, paper), g = coverGeometry({ w: z.w, h: z.h }, s, Number(pod.bleed_mm) || 0);
-    return { g, mono: pod.color === 'mono', text: `총 ${rendered.totalPrint}쪽 × 종이 ${paper}mm ÷ 2 = 책등 ${s}mm, 표지 ${g.widthMm}×${g.heightMm}mm` };
+    return { g, mono: [1, 2].includes(inkOf(curBook.pod)?.inks ?? 0), text: `총 ${rendered.totalPrint}쪽 × 종이 ${paper}mm ÷ 2 = 책등 ${s}mm, 표지 ${g.widthMm}×${g.heightMm}mm` };
   })();
 
   // ---------- 펼침면 미리보기 ----------
@@ -523,7 +524,7 @@ export function LayoutScreen() {
               {coverCalc.mono && <><br />{MONO_NOTE}</>}
             </div>
           )}
-          {outMode !== 'cover' && curBook && (curBook.pod?.color ?? POD_DEFAULTS.color) === 'mono' && <div className="note">{MONO_BODY_NOTE}</div>}
+          {outMode !== 'cover' && curBook && [1, 2].includes(inkOf(curBook.pod)?.inks ?? 0) && <div className="note">{MONO_BODY_NOTE}</div>}
           {stale && <div className="msg bad">설정이 바뀌었습니다. 미리보기를 다시 그려 주세요</div>}
           {omsg && <div className="note" aria-live="polite">{omsg}</div>}
           <div className={css.prog} aria-hidden="true"><i style={{ width: bar + '%' }} /></div>
