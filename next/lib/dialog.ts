@@ -1,5 +1,5 @@
 // 대화만으로 된 문단 찾기 (순수 함수). 스펙: docs/superpowers/specs/2026-12-18-dialog-font-design.md
-export type DlgBlock = { seq: number; type: string; text?: string | null };
+export type DlgBlock = { seq: number; type: string; text?: string | null; confirmed_at?: string | null };
 
 const OPEN = '“"「';
 const CLOSE = '”"」';
@@ -37,7 +37,7 @@ export function findDialogs(blocks: DlgBlock[]): number[] {
   const out = new Set<number>();
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
-    if (b.type !== 'para') continue;
+    if (b.type !== 'para') continue; // 이미 dialog인 블록은 시작점이 되지 않음
     const t = (b.text ?? '').trim();
     if (!t) continue;
     if (isQuoteOnly(t)) { out.add(b.seq); continue; }
@@ -49,7 +49,7 @@ export function findDialogs(blocks: DlgBlock[]): number[] {
     for (let j = i + 1; j < blocks.length; j++) {
       const n = blocks[j];
       if (n.type === 'label' || n.type === 'skip') continue;
-      if (n.type !== 'para') break;
+      if (n.type !== 'para' && n.type !== 'dialog') break; // 이미 대화로 지정된 문단도 이어 읽기에서는 본문처럼 통과
       const nt = (n.text ?? '').trim();
       if (startsOpen(nt)) break;
       if (hasClose(nt)) { closeSeq = n.seq; closeIsDialog = lastCloseTailOk(nt); break; }
@@ -62,5 +62,7 @@ export function findDialogs(blocks: DlgBlock[]): number[] {
       if (closeIsDialog) out.add(closeSeq);
     }
   }
-  return [...out].sort((a, b) => a - b);
+  // 돌려주는 것은 아직 본문(para)이고 사람이 확인하지 않은 블록만 (사람이 본문으로 되돌린 것은 다시 바꾸지 않음)
+  const ok = new Set(blocks.filter(b => b.type === 'para' && !b.confirmed_at).map(b => b.seq));
+  return [...out].filter(s => ok.has(s)).sort((a, b) => a - b);
 }

@@ -7,7 +7,7 @@ import { getPdfjs } from '@/lib/cdn';
 import { pageHref } from '@/lib/stages';
 import { PdfConvert } from '@/lib/engine/pdfconvert';
 import { NoteSplit } from '@/lib/engine/notesplit';
-import { blockRow } from '@/lib/blockrows';
+import { blockRow, badTypes } from '@/lib/blockrows';
 import type { Block } from '@/lib/engine/types';
 import css from './convert.module.css';
 
@@ -125,6 +125,8 @@ export function Convert() {
       const ns = NoteSplit.apply(bs, Object.fromEntries((dec || []).map(d => [d.note_text, d.status])));
       bs = ns.blocks as Block[];
       const notes = ns.notes as Note[];
+      const bad = badTypes(bs);
+      if (bad.length) { setMsg('저장하지 못했습니다: 알 수 없는 블록 종류(' + bad.join(', ') + ')가 있어 기존 내용을 지우지 않고 멈췄습니다.'); return; }
       let r: any = await sb.from('structured_blocks').delete().eq('manuscript_id', ms.id); if (r.error) throw r.error;
       for (let i = 0; i < bs.length; i += 200) {
         r = await sb.from('structured_blocks').insert(bs.slice(i, i + 200).map(b => blockRow(ms.id, b)));

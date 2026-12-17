@@ -16,3 +16,15 @@ export function blockRow(manuscriptId: string, b: Record<string, unknown>): Reco
     confirmed_at: b.confirmed_at ?? null,
   };
 }
+
+// 구조 블록 종류 허용 목록 (DB structured_blocks_type_check 와 같아야 함: sql/2026-12-18-dialog-type.sql)
+export const BLOCK_TYPES = [
+  'heading', 'para', 'caption', 'label', 'list', 'drop', 'h1', 'h2', 'h3', 'h4', 'lead', 'figure', 'table', 'box', 'activity', 'ref',
+  'part', 'break', 'skip', 'dialog',
+] as const;
+
+// 허용 목록에 없는 블록 종류(중복 없음)
+export function badTypes(blocks: { type?: unknown }[]): string[] {
+  const ok = new Set<string>(BLOCK_TYPES);
+  return [...new Set(blocks.filter(b => typeof b.type !== 'string' || !ok.has(b.type)).map(b => String(b.type)))];
+}
