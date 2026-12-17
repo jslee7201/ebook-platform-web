@@ -125,8 +125,12 @@ export function Structure() {
         const { error } = await sb.from('structured_blocks').update(upd).eq('manuscript_id', m.id).eq('seq', p.seq);
         if (error) throw error;
       }
-      const { error: le } = await sb.from('structure_log').insert({ manuscript_id: m.id, block_seq: null, before_type: null, after_type: null, action: 'PDF 단계 자동 지정', changed_by: uid });
-      if (le) throw le;
+      if (patches.length) {
+        const old = new Map(blocks.map(x => [x.seq, x.type]));
+        const rows = patches.map(p => ({ manuscript_id: m.id, block_seq: p.seq, before_type: old.get(p.seq) ?? null, after_type: p.type, action: 'PDF 단계 자동 지정', changed_by: uid }));
+        const { error: le } = await sb.from('structure_log').insert(rows);
+        if (le) throw le;
+      }
       await loadBlocks(m.id);
       const { data } = await sb.from('structured_blocks').select('type').eq('manuscript_id', m.id);
       const n = (t: string) => ((data as { type: string }[]) || []).filter(x => x.type === t).length;
