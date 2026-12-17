@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decorate, ESSAY_CSS, essayPkg, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS } from '../lib/output.ts';
+import { decorate, ESSAY_CSS, essayPkg, themePkg, HEALTH_CSS, HEALTH_FONT_LINK, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS } from '../lib/output.ts';
 
 const sample = '<!doctype html><html data-theme="medical"><head><style>a{}</style></head><body></body></html>';
-test('non-essay unchanged', () => { for (const t of ['medical', 'classic', 'modern', 'health']) assert.equal(decorate(sample, { theme: t }), sample); });
+test('non-essay unchanged', () => { for (const t of ['medical', 'classic', 'modern']) assert.equal(decorate(sample, { theme: t }), sample); });
 test('essay css injected once', () => { const h = decorate(sample, { theme: 'essay' }); assert.equal(h.split(ESSAY_CSS).length, 2); assert.ok(h.indexOf(ESSAY_CSS) < h.indexOf('</style>')); });
 test('essay css scoped', () => assert.ok(ESSAY_CSS.split('}').filter(r => r.includes('{')).every(r => r.includes('[data-theme=essay]') || r.trim().startsWith('@'))));
 test('essay css: serif body, ~1.75 line height, accent', () => {
@@ -13,7 +13,7 @@ test('essay css: serif body, ~1.75 line height, accent', () => {
 });
 test('essayPkg: same object unless essay, css appended for essay', () => {
   const pkg = { css: 'a{}', x: 1 };
-  for (const t of ['medical', 'classic', 'modern', 'health']) assert.equal(essayPkg(pkg, t), pkg);
+  for (const t of ['medical', 'classic', 'modern']) assert.equal(essayPkg(pkg, t), pkg);
   const e = essayPkg(pkg, 'essay');
   assert.equal(e.css, 'a{}' + ESSAY_CSS); assert.equal(e.x, 1); assert.equal(pkg.css, 'a{}');
 });
@@ -90,4 +90,26 @@ test('layoutKey: 도수가 다르면 키가 다르고, 미지정·4도는 예전
   assert.equal(layoutKey({ ...base, inks: 4 }), layoutKey(base));
   assert.notEqual(layoutKey({ ...base, inks: 1 }), layoutKey(base));
   assert.notEqual(layoutKey({ ...base, inks: 2, spot: '#0f5c6e' }), layoutKey({ ...base, inks: 2, spot: '#123456' }));
+});
+
+test('health: css before </style>, font link in head once', () => {
+  const h = decorate(sample, { theme: 'health' });
+  assert.equal(h.split(HEALTH_CSS).length, 2); assert.equal(h.split(HEALTH_FONT_LINK).length, 2);
+  assert.ok(h.indexOf(HEALTH_CSS) < h.indexOf('</style>'));
+  assert.ok(h.indexOf(HEALTH_FONT_LINK) < h.indexOf('<style>') && h.indexOf(HEALTH_FONT_LINK) > h.indexOf('<head>'));
+});
+test('health css: all rules scoped, brain mask, no left bar', () => {
+  assert.ok(HEALTH_CSS.split('}').filter(r => r.includes('{')).every(r => r.startsWith('html[data-theme=health]')));
+  assert.ok(HEALTH_CSS.includes('mask:url("data:image/svg+xml,'));
+  assert.ok(HEALTH_CSS.includes('border-left:0'));
+  assert.ok(HEALTH_CSS.includes('--dialog-font:"Gowun Dodum"') && HEALTH_CSS.includes('--lh:1.9'));
+});
+test('themePkg: health appends css and font_link without mutating; essay same as essayPkg', () => {
+  const pkg = { css: 'a{}', font_link: '<link x>', x: 1 };
+  const h = themePkg(pkg, 'health');
+  assert.equal(h.css, 'a{}' + HEALTH_CSS); assert.equal(h.font_link, '<link x>' + HEALTH_FONT_LINK);
+  assert.equal(pkg.css, 'a{}'); assert.equal(pkg.font_link, '<link x>');
+  assert.equal(themePkg<{ css: string; font_link?: string }>({ css: 'a{}' }, 'health').font_link, HEALTH_FONT_LINK);
+  assert.equal(themePkg(pkg, 'medical'), pkg);
+  assert.deepEqual(themePkg(pkg, 'essay'), essayPkg(pkg, 'essay'));
 });

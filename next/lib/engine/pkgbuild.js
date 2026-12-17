@@ -8,7 +8,7 @@
   const EN_CSS = `
 html[lang=en]{--body-font:"Noto Serif","Noto Serif SC","Noto Serif KR",Georgia,serif;--head-font:"Noto Sans","Noto Sans SC","Noto Sans KR",sans-serif}
 html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow-wrap:break-word}
-.book p.dialog{font-family:"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+.book p.dialog{font-family:var(--dialog-font,"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif)}
 html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
 .book ul.blist{margin:.4em 0 .8em;padding-left:1.4em}.book ul.blist li{margin:.2em 0}
 .book aside.textfig{break-inside:auto;font-size:.9em;white-space:normal}.book aside.textfig p{text-indent:0;margin:.25em 0}

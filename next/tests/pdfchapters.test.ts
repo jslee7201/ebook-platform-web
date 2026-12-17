@@ -220,7 +220,7 @@ test('대화 블록: <p class="dialog">로 나오고 본문은 class 없음, 인
 
 test('대화 블록: 대화용 CSS 두 줄이 패키지 css에 있고, 대화 없으면 블록 HTML은 para와 같음', () => {
   const pk = buildF([{ id: 'S1', no: 1, blocks: [B(1, 'h1', '제목'), B(2, 'dialog', '“네”')] }], [], 'en');
-  assert.ok(pk.css.includes('.book p.dialog{font-family:"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif}'));
+  assert.ok(pk.css.includes('.book p.dialog{font-family:var(--dialog-font,"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif)}'));
   assert.ok(pk.css.includes('html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}'));
   const ko = buildF([{ id: 'S1', no: 1, blocks: [B(1, 'h1', '제목'), B(2, 'dialog', '“네”')] }], []);
   assert.ok(ko.css.includes('.book p.dialog{'));
