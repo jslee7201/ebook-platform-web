@@ -170,3 +170,28 @@ test('엔진과 lib의 설명 줄 해석이 같다', () => {
     else assert.doesNotMatch(html, /<figure /);
   }
 });
+
+test('장 나눈 장: S1-F1.1 그림은 인용 배치·장 끝 몰아넣기 없이 unplaced', () => {
+  const pk = buildF(splitCh([B(1, 'para', '그림 1.1 참고')]), [{ no: 'S1-F1.1', caption: 'c', source_files: ['f.jpg'] }]);
+  assert.doesNotMatch(pk.chapters[0].blocks.map((b: { html: string }) => b.html).join(''), /<figure/);
+  assert.deepEqual(pk.unplaced_figures, ['S1-F1.1']);
+});
+
+test('장 나눈 장: 파일 없는 그림은 figcap-missing이고 unplaced 아님, 중복 설명은 처음만 그림', () => {
+  const nofile = buildF(splitCh([B(1, 'para', '[그림 2-1] a')]), [{ no: '2-1', caption: 'a', source_files: [] }]);
+  assert.match(nofile.chapters[0].blocks[0].html, /figcap-missing/);
+  assert.deepEqual(nofile.unplaced_figures, []);
+  const dup = buildF(splitCh([B(1, 'para', '[그림 3-1] a'), B(2, 'para', '[그림 3-1] a')]), [{ no: '3-1', caption: 'a', source_files: ['d.jpg'] }]);
+  assert.match(dup.chapters[0].blocks[0].html, /<figure/);
+  assert.match(dup.chapters[0].blocks[1].html, /figcap-missing/);
+  assert.deepEqual(dup.unplaced_figures, []);
+});
+
+test('장 나눈 장: h2 설명 줄은 배치, skip 줄은 무시, 파일 둘이면 figgrid', () => {
+  const pk = buildF(splitCh([B(1, 'h2', '[그림 4-1] a'), B(2, 'skip', '[그림 4-2] b')]),
+    [{ no: '4-1', caption: 'a', source_files: ['x.jpg', 'y.jpg'] }, { no: '4-2', caption: 'b', source_files: ['z.jpg'] }]);
+  const html = pk.chapters[0].blocks.map((b: { html: string }) => b.html).join('');
+  assert.match(html, /<div class="figgrid">/);
+  assert.doesNotMatch(html, /z\.jpg/);
+  assert.deepEqual(pk.unplaced_figures, ['4-2']);
+});

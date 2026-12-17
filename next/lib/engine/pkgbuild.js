@@ -35,14 +35,14 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
 
   function build({ template, book, lang = 'en', chapters, figures, videos, qrBase, layout }) {
     const used = new Set();
-    const placedNos = new Set(), plainChNos = new Set();   // 설명 줄 자리에 놓인 그림 번호(정규화) / 장 안 나눈 장 번호
+    const placedNos = new Set(), foundNos = new Set(), plainChNos = new Set();   // 설명 줄 자리에 놓인 그림 번호(정규화) / 장 안 나눈 장 번호
     const outCh = chapters.map((c, ci) => {
       const chNo = c.no ?? ci + 1;
       const head = c.blocks.find(b => b.type === 'h1');
       // 장 번호 표식(SECTION n)과 겹치는 제목 앞 'Section 1.' 'Section II:'는 화면에서만 뺌(원고는 그대로)
       const split = c.kind != null || c.chapLabel !== undefined || c.title != null;   // 장 나누기를 거친 장
       const title = c.title != null ? c.title : head ? head.text.replace(/^\s*Section\s+(?:\d+|[IVX]+)\s*[.:]\s*/i, '') : `Section ${chNo}`;
-      const figs = figures.filter(f => { const p = figParts(f.no); return p && p.ch === chNo; });
+      const figs = split ? [] : figures.filter(f => { const p = figParts(f.no); return p && p.ch === chNo; });   // 장을 나눈 장은 설명 줄 자리만
       const vids = videos.filter(v => (v.section || '').replace(/\D/g, '') === String(chNo));
       const placedF = new Set(), placedV = new Set();
       const out = [];
@@ -73,7 +73,8 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
             flushList();
             const f = figures.find(x => normNo(x.no) === cap.no), files = f && f.source_files || [];
             const fid = 'fig-' + cap.no.replace(/[^\p{L}\p{N}-]/gu, '_');
-            if (files.length) {
+            if (f) foundNos.add(cap.no);
+            if (files.length && !placedNos.has(cap.no)) {
               const label = (lang === 'en' ? 'Figure ' : '그림 ') + cap.no, text = f.caption || cap.caption;
               const imgs = files.map(fn => `<img data-file="${esc(fn)}" src="" alt="${esc(label + ' ' + text)}"/>`).join('');
               const body = files.length > 1 ? `<div class="figgrid">${imgs}</div>` : imgs;
@@ -127,7 +128,7 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
       css: template.css + (chapters.some(c => c.kind != null || c.chapLabel !== undefined || c.title != null) ? SPLIT_CSS : '') + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
       cite: lang === 'en' ? { pattern: '(?:Figure|Fig\\.?)\\s*(\\d+(?:-\\d+)?)' } : null,
       chapters: outCh, figure_files: files,
-      unplaced_figures: (figures || []).filter(f => { if (placedNos.has(normNo(f.no))) return false; const p = figParts(f.no); return !(p && plainChNos.has(p.ch)); }).map(f => f.no),
+      unplaced_figures: (figures || []).filter(f => { if (foundNos.has(normNo(f.no))) return false; const p = figParts(f.no); return !(p && plainChNos.has(p.ch)); }).map(f => f.no),
       built_from: 'site:structured_blocks', built_at: new Date().toISOString()
     };
   }
