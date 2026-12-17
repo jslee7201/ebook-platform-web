@@ -8,6 +8,8 @@
   const EN_CSS = `
 html[lang=en]{--body-font:"Noto Serif","Noto Serif SC","Noto Serif KR",Georgia,serif;--head-font:"Noto Sans","Noto Sans SC","Noto Sans KR",sans-serif}
 html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow-wrap:break-word}
+.book p.dialog{font-family:"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
 .book ul.blist{margin:.4em 0 .8em;padding-left:1.4em}.book ul.blist li{margin:.2em 0}
 .book aside.textfig{break-inside:auto;font-size:.9em;white-space:normal}.book aside.textfig p{text-indent:0;margin:.25em 0}
 .book aside.video{display:grid;grid-template-columns:27mm 1fr;gap:4mm;align-items:center;break-inside:avoid}
@@ -67,7 +69,7 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
       for (const b of c.blocks) {
         if (b === head) continue;
         if (b.type === 'skip') continue;   // PDF 원고에서 뺀 줄
-        if (split && (b.type === 'para' || b.type === 'label' || b.type === 'h2' || b.type === 'h3')) {   // [그림 N-M] 설명 줄 자리에 그림
+        if (split && (b.type === 'para' || b.type === 'dialog' || b.type === 'label' || b.type === 'h2' || b.type === 'h3')) {   // [그림 N-M] 설명 줄 자리에 그림
           const cap = parseCaption(b.text);
           if (cap) {
             flushList();
@@ -98,7 +100,7 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
         if (b.type === 'table') { const m = b.meta || {}; const head = m.head || [], rows = m.rows || [];
           push('div', `<div class="tbl-wrap"><table>${head.length ? `<thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>` : ''}<tbody>${rows.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`); continue; }
         const t = b.text || ''; if (!t.trim()) continue;
-        push('p', `<p id="${esc(c.id)}-b${b.seq}">${esc(t)}</p>`);
+        push('p', `<p${b.type === 'dialog' ? ' class="dialog"' : ''} id="${esc(c.id)}-b${b.seq}">${esc(t)}</p>`);
         // 이 문단이 처음 인용한 그림·영상을 바로 뒤에
         for (const m of t.matchAll(citeRe(lang))) {
           const f = figs.find(x => figParts(x.no).n === m[1]); if (!f || placedF.has(f.no)) continue;

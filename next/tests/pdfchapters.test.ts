@@ -205,3 +205,25 @@ test('장 나눈 장: h2 설명 줄은 배치, skip 줄은 무시, 파일 둘이
   assert.doesNotMatch(html, /z\.jpg/);
   assert.deepEqual(pk.unplaced_figures, ['4-2']);
 });
+
+test('대화 블록: <p class="dialog">로 나오고 본문은 class 없음, 인용 그림은 그 문단 바로 뒤', () => {
+  const pk = buildF([{ id: 'S1', no: 1, blocks: [B(1, 'h1', '제목'), B(2, 'dialog', '“과거력은? 그림 1.1 보세요.”'), B(3, 'para', '본문')] }],
+    [{ no: 'S1-F1.1', caption: 'c', source_files: ['f.jpg'] }]);
+  const bl = pk.chapters[0].blocks.map((b: { html: string }) => b.html);
+  const html = bl.join('');
+  assert.equal((html.match(/<p class="dialog" id="/g) || []).length, 1);
+  assert.match(html, /<p id="S1-b3">본문<\/p>/);
+  const i = bl.findIndex((h: string) => h.startsWith('<p class="dialog" id="'));
+  assert.match(bl[i + 1], /<figure id="fig-S1-F1.1"/);
+  assert.match(bl[i + 2], /<p id="S1-b3">/);
+});
+
+test('대화 블록: 대화용 CSS 두 줄이 패키지 css에 있고, 대화 없으면 블록 HTML은 para와 같음', () => {
+  const pk = buildF([{ id: 'S1', no: 1, blocks: [B(1, 'h1', '제목'), B(2, 'dialog', '“네”')] }], [], 'en');
+  assert.ok(pk.css.includes('.book p.dialog{font-family:"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif}'));
+  assert.ok(pk.css.includes('html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}'));
+  const ko = buildF([{ id: 'S1', no: 1, blocks: [B(1, 'h1', '제목'), B(2, 'dialog', '“네”')] }], []);
+  assert.ok(ko.css.includes('.book p.dialog{'));
+  const a = buildF([{ id: 'S1', no: 1, blocks: [B(1, 'h1', '제목'), B(2, 'para', '“네”')] }], []);
+  assert.match(a.chapters[0].blocks[0].html, /^<p id="S1-b2">/);
+});
