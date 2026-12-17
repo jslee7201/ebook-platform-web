@@ -42,6 +42,8 @@ test('mapColor 2도: 채도 있는 진한 색은 별색 100%', () => {
 test('mapColor 2도: 연한 상자 바탕은 별색 옅은 농도, 회색은 회색', () => {
   const t = mapColor('rgb(232, 241, 243)', TWO)!;
   assert.ok(isInkColor(t, TWO));
+  const tc = parseColor(t)!;
+  assert.ok(!(tc.r === tc.g && tc.g === tc.b), '옅은 청록 상자는 회색이 아니라 별색 농도');
   const g = parseColor(mapColor('rgb(217, 221, 229)', TWO)!)!;
   assert.ok(Math.abs(g.r - g.b) <= 1);
 });

@@ -7,7 +7,7 @@ const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 const TINTS = [100, 80, 60, 40, 20, 10];
 // 채도 기준. 계획서는 0.15였으나, 시험의 연한 청회색(217,221,229; HSL S≈0.19)이 회색으로 남아야 해서 0.2로 둠.
 const SAT_MIN = 0.2;
-const SPREAD_MIN = 16; // 흰색 근처는 HSL 채도가 부풀어 오르므로 채널 차이도 함께 본다
+const SPREAD_MIN = 8; // 흰색 근처 중립색(#fafbfc·#f3f7f8 차이 2~5)은 HSL 채도가 부풀어 오르므로 채널 차이도 본다. 옅은 색 상자(#e8f1f3 차이 11)는 별색 농도로 남긴다
 
 export function inkOf(pod: Record<string, unknown> | null | undefined): Ink | null {
   const n = pod ? Number(pod.inks) : NaN;
