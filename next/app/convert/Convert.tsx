@@ -7,6 +7,7 @@ import { getPdfjs } from '@/lib/cdn';
 import { pageHref } from '@/lib/stages';
 import { PdfConvert } from '@/lib/engine/pdfconvert';
 import { NoteSplit } from '@/lib/engine/notesplit';
+import { blockRow } from '@/lib/blockrows';
 import type { Block } from '@/lib/engine/types';
 import css from './convert.module.css';
 
@@ -15,7 +16,7 @@ type MsItem = { id: string; filename: string; kind: string; pages: number | null
 type MsRow = MsItem & { storage_path: string; reviewed_pages: number[] | null };
 type Note = { status: string; [k: string]: unknown };
 
-const TN: Record<string, string> = { heading: '제목', para: '본문', caption: '캡션', label: '그림 속 글자', list: '목록', drop: '버림' };
+const TN: Record<string, string> = { heading: '제목', para: '본문', caption: '캡션', label: '그림 속 글자', list: '목록', drop: '버림', dialog: '대화' };
 const renumber = (bs: Block[]) => bs.map((b, i) => ({ ...b, seq: i }));
 
 export function Convert() {
@@ -126,7 +127,7 @@ export function Convert() {
       const notes = ns.notes as Note[];
       let r: any = await sb.from('structured_blocks').delete().eq('manuscript_id', ms.id); if (r.error) throw r.error;
       for (let i = 0; i < bs.length; i += 200) {
-        r = await sb.from('structured_blocks').insert(bs.slice(i, i + 200).map(b => ({ manuscript_id: ms.id, seq: b.seq, page: b.page, type: b.type, text: b.text, bbox: b.bbox || null, flags: b.flags || [], edited: !!b.edited })));
+        r = await sb.from('structured_blocks').insert(bs.slice(i, i + 200).map(b => blockRow(ms.id, b)));
         if (r.error) throw r.error;
       }
       if (notes.length) { r = await sb.from('manuscript_notes').insert(notes.map(n => ({ ...n, manuscript_id: ms.id, detector_version: NoteSplit.version }))); if (r.error) throw r.error; }

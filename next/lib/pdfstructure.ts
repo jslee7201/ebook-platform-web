@@ -12,7 +12,7 @@ export type BlockPatch = {
 };
 
 export const PDF_TYPES: Record<string, string> = {
-  part: '부', h1: '장', h2: '소제목', h3: '작은 제목', break: '장면 구분', skip: '뺌', para: '본문',
+  part: '부', h1: '장', h2: '소제목', h3: '작은 제목', break: '장면 구분', skip: '뺌', para: '본문', dialog: '대화',
 };
 
 export function isPdfName(filename: string): boolean {
