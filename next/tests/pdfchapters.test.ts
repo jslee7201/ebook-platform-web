@@ -73,3 +73,49 @@ test('PkgBuild: 필드 없는 장은 지금 동작 그대로', () => {
   assert.match(pk.chapters[0].blocks[0].html, />L</);
   assert.doesNotMatch(pk.css, /scene-break/);
 });
+
+test('PkgBuild: 번호 있는 장만 data-label 표식, 옛 장은 표식 없음', () => {
+  const pk = build(toChapters([{ filename: 'book.pdf', blocks: pdfBlocks() }]));
+  assert.match(pk.chapters[1].header, /data-label="1장"/);
+  assert.doesNotMatch(pk.chapters[2].header, /data-label/);
+  assert.doesNotMatch(pk.chapters[0].header, /data-label/);
+  assert.equal(pk.chapters[1].chap_label, '1장');
+  const old = build([{ id: 'S1', no: 1, author: '', label: 'x', blocks: [B(1, 'h1', '제목')] }]);
+  assert.doesNotMatch(old.chapters[0].header, /data-label/);
+  assert.equal('chap_label' in old.chapters[0], false);
+});
+
+test('PkgBuild: 부 라벨이 없으면 chap-no 없음, 제목 없는 장은 h1 없음', () => {
+  const pk = build([
+    { id: 'P1', no: 0, author: '', label: 'x', kind: 'part', chapLabel: null, title: '프롤로그부', blocks: [] },
+    { id: 'S1', no: 1, author: '', label: 'x', blocks: [B(1, 'para', '앞')], chapLabel: null, title: '' },
+  ]);
+  assert.doesNotMatch(pk.chapters[0].header, /chap-no/);
+  assert.match(pk.chapters[0].header, /part-open/);
+  assert.doesNotMatch(pk.chapters[1].header, /<h1>/);
+  assert.equal(pk.chapters[1].blocks.length, 1);
+});
+
+test('빈 제목: 1장.만 있으면 라벨이 제목', () => {
+  const ch = toChapters([{ filename: 'a.pdf', blocks: [B(1, 'h1', '1장.'), B(2, 'para')] }]);
+  assert.deepEqual([ch[0].chapLabel, ch[0].title], ['1장', '1장']);
+});
+
+test('PDF 뒤 DOCX: 번호가 이어지고 docx 라벨은 파일 이름', () => {
+  const ch = toChapters([
+    { filename: 'book.pdf', blocks: [B(1, 'h1', '1장 가'), B(2, 'h1', '2장 나')] },
+    { filename: 'Section9 (K).docx', blocks: [B(1, 'h1', 'x')] },
+  ]);
+  assert.deepEqual(ch.map(c => c.id), ['S1', 'S2', 'S3']);
+  assert.equal(ch[2].label, 'Section9 (K).docx');
+  assert.equal(ch[2].author, 'K');
+  assert.equal(ch[2].chapLabel, undefined);
+});
+
+test('부만 있는 PDF: 부 번호표가 이어지고 남은 글은 제목 없는 장으로 보존', () => {
+  const ch = toChapters([{ filename: 'p.pdf', blocks: [B(1, 'part', '1부 가'), B(2, 'para', '글'), B(3, 'part', '2부 나'), B(4, 'para', '글2')] }]);
+  assert.deepEqual(ch.map(c => c.id), ['P1', 'P2', 'S1']);
+  assert.equal(ch[2].title, '');
+  assert.equal(ch[2].chapLabel, null);
+  assert.deepEqual(ch[2].blocks.map(b => b.text), ['글', '글2']);
+});

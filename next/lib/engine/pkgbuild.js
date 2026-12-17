@@ -85,11 +85,12 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
       for (const v of vids) if (!placedV.has(v.code)) push('aside', vidHtml(v));
       (out.filter(o => o.fig)).forEach(o => used.add(o.fig));
       const by = c.author ? `<span class="by">${esc(c.author)}</span>` : '';
+      const h1 = title === '' && split ? '' : `<h1>${esc(title)}${by}</h1>`;   // 제목 없는 장(부만 있는 PDF의 앞쪽 글)은 h1을 만들지 않음
       let header = `<header class="chap-open" id="${esc(c.id)}"><div class="chap-no">${lang === 'en' ? 'SECTION' : '절'} ${chNo}</div><h1>${esc(title)}${by}</h1></header>`;
-      if (c.kind === 'part') header = `<header class="chap-open part-open" id="${esc(c.id)}"><div class="chap-no">${esc(c.chapLabel)}</div><h1>${esc(title)}</h1></header>`;
-      else if (c.chapLabel === null) header = `<header class="chap-open" id="${esc(c.id)}"><h1>${esc(title)}${by}</h1></header>`;
-      else if (typeof c.chapLabel === 'string') header = `<header class="chap-open" id="${esc(c.id)}"><div class="chap-no">${esc(c.chapLabel)}</div><h1>${esc(title)}${by}</h1></header>`;
-      return { id: c.id, num: chNo, title, label: c.label || '', header, blocks: out, cite: {}, lost_chars: 0, citePrefix: `S${chNo}-F` };
+      if (c.kind === 'part') header = `<header class="chap-open part-open" id="${esc(c.id)}">${c.chapLabel ? `<div class="chap-no">${esc(c.chapLabel)}</div>` : ''}<h1>${esc(title)}</h1></header>`;
+      else if (c.chapLabel === null) header = `<header class="chap-open" id="${esc(c.id)}">${h1}</header>`;
+      else if (typeof c.chapLabel === 'string') header = `<header class="chap-open" id="${esc(c.id)}" data-label="${esc(c.chapLabel)}"><div class="chap-no">${esc(c.chapLabel)}</div>${h1}</header>`;
+      return { id: c.id, num: chNo, title, label: c.label || '', header, blocks: out, cite: {}, lost_chars: 0, citePrefix: `S${chNo}-F`, ...(split ? { kind: c.kind || null, chap_label: typeof c.chapLabel === 'string' ? c.chapLabel : null } : {}) };
     });
     const files = [...new Set(outCh.flatMap(c => c.blocks).flatMap(b => [...b.html.matchAll(/data-file="([^"]+)"/g)].map(m => m[1])))];
     return {

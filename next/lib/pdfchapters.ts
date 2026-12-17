@@ -23,13 +23,15 @@ export function toChapters(ms: SrcMs[]): Chapter[] {
   const out: Chapter[] = [];
   let n = 0;                       // 부를 뺀 장 번호
   let cur: Chapter | null = null;
+  let nPart = 0;                   // 부 번호표(P1, P2…)
   let pending: SrcMs['blocks'] = []; // 첫 장이 시작되기 전 블록
   const open = (h1: SrcMs['blocks'][number], label: string): Chapter => {
     n++;
     const t = (h1.text || '').trim();
     const m = t.match(/^(\d+)\s*장\s*[.:]?\s*(.*)$/);
+    const chapLabel = m ? m[1] + '장' : null;
     const c: Chapter = { id: 'S' + n, no: n, author: '', label, blocks: [...pending, h1],
-      chapLabel: m ? m[1] + '장' : null, title: m ? m[2] : t };
+      chapLabel, title: (m ? m[2] : t) || chapLabel || '' };   // '1장.'만 있으면 라벨이 제목
     pending = [];
     out.push(c);
     return c;
@@ -47,8 +49,8 @@ export function toChapters(ms: SrcMs[]): Chapter[] {
       if (b.type === 'part') {
         const t = (b.text || '').trim();
         const pm = t.match(/^(\d+)\s*부\s*[.:]?\s*(.*)$/);
-        out.push({ id: 'P' + (out.filter(c => c.kind === 'part').length + 1), no: 0, author: '', label: m.filename,
-          kind: 'part', chapLabel: pm ? pm[1] + '부' : null, title: pm ? pm[2] : t, blocks: [] });
+        out.push({ id: 'P' + (++nPart), no: 0, author: '', label: m.filename,
+          kind: 'part', chapLabel: pm ? pm[1] + '부' : null, title: (pm ? pm[2] : t) || (pm ? pm[1] + '부' : ''), blocks: [] });
         continue;
       }
       if (b.type === 'h1') { cur = open(b, m.filename); continue; }
@@ -56,7 +58,7 @@ export function toChapters(ms: SrcMs[]): Chapter[] {
       if (cur) cur.blocks.push(nb); else pending.push(nb);
     }
   });
-  if (pending.length) {   // 장 없이 끝난 앞쪽 블록도 버리지 않는다
+  if (pending.length) {   // 장 없이 끝난 앞쪽 블록도 버리지 않는다(제목 없음: 머리글에 h1을 만들지 않아 차례에도 안 들어감)
     n++;
     out.push({ id: 'S' + n, no: n, author: '', label: ms[0].filename, blocks: pending, chapLabel: null, title: '' });
   }

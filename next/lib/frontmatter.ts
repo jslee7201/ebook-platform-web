@@ -7,6 +7,12 @@ export type BookInfo = { title: string; subtitle?: string; author_line?: string;
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 const has = (s: unknown) => typeof s === 'string' && s.trim() !== '';
 
+/** 차례 줄 글자: 부 쪽·번호 표식(data-label)이 있는 장은 '1장 제목', 아니면 제목만 */
+export function headingText(chapNo: string, title: string, prefixed: boolean): string {
+  const no = chapNo.trim();
+  return prefixed && no ? `${no} ${title}` : title;
+}
+
 /** 미리보기 iframe 문서에서 장 제목(h1)·절 제목(h2)과 그 쪽 번호. 쪽에서 갈라져 이어진 조각(data-split-from)은 세지 않음 */
 export function collectHeadings(doc: Document): Heading[] {
   const out: Heading[] = [];
@@ -20,11 +26,11 @@ export function collectHeadings(doc: Document): Heading[] {
         const c = el.cloneNode(true) as Element; c.querySelectorAll('.by').forEach(x => x.remove());   // 장 저자 표기는 빼고 제목만
         const title = (c.textContent || '').trim();
         if (head?.classList.contains('part-open')) {   // 부 쪽: '1부 원인' (부 접두가 없으면 제목만)
-          const no = (head.querySelector('.chap-no')?.textContent || '').trim();
-          out.push({ level: 1, text: no ? `${no} ${title}` : title, page, id: el.id || head.id || null, part: true });
+          out.push({ level: 1, text: headingText(head.querySelector('.chap-no')?.textContent || '', title, true), page, id: el.id || head.id || null, part: true });
           return;
         }
-        out.push({ level: 1, text: title, page, id: el.id || head?.id || null });
+        const marked = !!head?.hasAttribute('data-label');   // 장 나누기를 거친 번호 있는 장만 '1장 ' 접두
+        out.push({ level: 1, text: headingText(head?.querySelector('.chap-no')?.textContent || '', title, marked), page, id: el.id || head?.id || null });
       } else {
         if (el.classList.contains('refs-head')) return;
         out.push({ level: 2, text: (el.textContent || '').trim(), page, id: el.id || null });

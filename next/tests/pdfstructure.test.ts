@@ -96,11 +96,15 @@ test('목차 쪽의 제목 모양 줄도 뺌', () => {
 });
 test('목차 뒤 3쪽 안에 제목이 없으면 목차 쪽만 뺌', () => {
   const bl = [b(1, 1, 'heading', '책'), b(2, 1, 'heading', '목차'), b(3, 1, 'para', '줄'),
-    b(4, 2, 'para', '본문'), b(5, 6, 'para', '본문2'), b(6, 7, 'heading', '프롤로그')];
+    b(4, 2, 'para', '본문'), b(7, 3, 'para', '셋째 쪽'), b(8, 4, 'para', '넷째 쪽'),
+    b(5, 5, 'para', '본문2'), b(9, 6, 'para', '본문3'), b(6, 7, 'heading', '프롤로그')];
   const ps = classifyPdf(bl);
   assert.equal(find(ps, 3)?.type, 'skip');
-  assert.equal(find(ps, 4)?.type, 'skip'); // 2~4쪽은 범위 안
-  assert.equal(find(ps, 5), undefined);
+  assert.equal(find(ps, 4)?.type, 'skip'); // 2~4쪽(목차 쪽 + 3쪽)은 범위 안
+  assert.equal(find(ps, 7)?.type, 'skip');
+  assert.equal(find(ps, 8)?.type, 'skip');
+  assert.equal(find(ps, 5), undefined);   // 4쪽 뒤(5·6쪽)는 상한 밖이라 건드리지 않음
+  assert.equal(find(ps, 9), undefined);
   assert.equal(find(ps, 6)?.type, 'h1');
   const only = classifyPdf([b(1, 1, 'heading', '책'), b(2, 1, 'heading', '목차'), b(3, 5, 'para', '본문')]);
   assert.equal(find(only, 3), undefined);

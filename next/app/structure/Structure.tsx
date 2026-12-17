@@ -21,6 +21,11 @@ const isPdf = (m: Ms) => isPdfName(m.filename);
 const isStructured = (m: Ms) => /\.(hwpx|docx)$/i.test(m.filename || '') || (isPdf(m) && m.convert_status !== '변환 전');
 const fmt = (t: string | null) => (t ? new Date(t).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }) : '');
 const need = (b: Blk) => b.infer_confidence === '중간' && !b.confirmed_at;
+const PDF_SHOWN = ['part', 'h1', 'h2', 'h3', 'break', 'skip', 'heading'];
+// PDF 원고 개요에 올릴 블록: 규칙·사람이 건드린 것(meta.orig, 'PDF:' 규칙), PDF 제목 종류, 확인 남은 것 전부
+const pdfTouched = (b: Blk) => PDF_SHOWN.includes(b.type) || !!b.meta?.orig || (b.infer_rule || '').startsWith('PDF:') || need(b);
+// 목차 쪽으로 뺀 줄(높음): 기본은 접어 두고 토글로 펼침
+const tocSkip = (b: Blk) => b.type === 'skip' && b.infer_rule === 'PDF: 목차 쪽' && b.infer_confidence === '높음' && !b.confirmed_at;
 
 export function Structure() {
   const want = useSearchParams().get('ms');
@@ -30,6 +35,7 @@ export function Structure() {
   const [cur, setCur] = useState<string | undefined>(undefined);
   const [blocks, setBlocks] = useState<Blk[]>([]);
   const [onlyNeed, setOnlyNeed] = useState(false);
+  const [showToc, setShowToc] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
 
@@ -77,7 +83,7 @@ export function Structure() {
     setBusy(true); setMsg({ node: '원본을 받는 중…' });
     try {
       const { data: file, error: de } = await sb.storage.from('manuscripts').download(m.storage_path); if (de || !file) throw de;
-      // eslint-disable-next-line react-hooks/purity -- 이벤트 처리 함수 안(렌더 아님); 변경 후 린터가 잘못 잡음
+      // eslint-disable-next-line react-hooks/purity -- performance.now()는 클릭 처리(async 이벤트 함수) 안에서만 불려 렌더 순수성과 무관. 규칙이 async 함수 안 호출을 렌더로 오인함
       setMsg({ node: '구조 추정 중…' }); const t0 = performance.now();
       const r: any = await (/\.docx$/i.test(m.filename) ? Docx : Hwpx).convert(file, { chapterId: m.id.slice(0, 8) });
       // 그림 원본을 비공개 보관함에 함께 보관
@@ -106,7 +112,7 @@ export function Structure() {
       if (ns.notes.length) { q = await sb.from('manuscript_notes').insert(ns.notes.map((n: any) => ({ ...n, manuscript_id: m.id, detector_version: NoteSplit.version }))); if (q.error) throw q.error; }
       q = await sb.from('manuscripts').update({ convert_status: '변환됨', converted_at: new Date().toISOString() }).eq('id', m.id); if (q.error) throw q.error;
       const nMid = rows.filter(x => x.infer_confidence === '중간').length;
-      // eslint-disable-next-line react-hooks/purity -- 이벤트 처리 함수 안(렌더 아님); 변경 후 린터가 잘못 잡음
+      // eslint-disable-next-line react-hooks/purity -- 위와 같은 이유(클릭 처리 함수 안의 performance.now(), 렌더 중 호출 아님)
       setMsg({ node: <>변환했습니다: 블록 {rows.length}개 · 그림 {Object.keys(imgPath).length}/{r.images.length}개 보관 · {Math.round(performance.now() - t0)}ms. 확인할 제목 {nMid}곳{ns.notes.length ? <> · 편집 지시문 {ns.notes.length}건 → <a href={pageHref('notes', `ms=${m.id}`)}>편집 지시문 화면</a></> : null}</> });
       await loadMs(m.id); await loadBlocks(m.id);
     } catch (e: any) {
@@ -157,9 +163,9 @@ export function Structure() {
 
   const pdf = !!m && isPdf(m);
   const types = pdf ? PDF_TYPES : TYPES;
-  const hidden = (b: Blk) => pdf && b.infer_rule === 'PDF: 목차 쪽' && b.infer_confidence === '높음';
+  const nToc = pdf ? blocks.filter(tocSkip).length : 0;
   const heads = pdf
-    ? blocks.filter(b => ['part', 'h1', 'h2', 'h3', 'break', 'skip', 'heading'].includes(b.type) && !hidden(b))
+    ? blocks.filter(b => pdfTouched(b) && (showToc || !tocSkip(b)))
     : blocks.filter(b => /^h[1-4]$/.test(b.type) || b.type === 'lead' || b.infer_confidence);
   const nHeading = blocks.filter(b => b.type === 'heading').length;
   const nType = (t: string) => blocks.filter(b => b.type === t).length;
@@ -197,6 +203,7 @@ export function Structure() {
         </div>
         <div className="row">
           <label className="note"><input type="checkbox" checked={onlyNeed} onChange={e => setOnlyNeed(e.target.checked)} /> 확인할 곳만 보기</label>
+          {pdf && <label className="note"><input type="checkbox" checked={showToc} onChange={e => setShowToc(e.target.checked)} /> 목차 쪽 블록도 보기 ({nToc})</label>}
           <button className="btn ghost" type="button" disabled={!blocks.length || nNeed > 0 || (pdf && nHeading > 0) || m?.convert_status === '확인 완료'} onClick={markDone}>원고 확인 완료로 바꾸기</button>
         </div>
         {pdf && nHeading > 0 && <p className="note">제목 단계를 아직 정하지 않았습니다. &apos;제목 단계 정하기&apos;를 누르세요.</p>}
