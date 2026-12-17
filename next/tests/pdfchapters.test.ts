@@ -1,0 +1,123 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { needsSplit, toChapters } from '../lib/pdfchapters.ts';
+import { PkgBuild } from '../lib/engine/pkgbuild.js';
+
+const B = (seq: number, type: string, text: string | null = null) => ({ seq, type, text: text ?? type });
+const pdfBlocks = () => [
+  B(1, 'para', '앞글'), B(2, 'part', '1부 원인'), B(3, 'h1', '1장. 두 가지'), B(4, 'h2', '소제목'),
+  B(5, 'break'), B(6, 'para', '본문'), B(7, 'skip', '쪽번호'), B(8, 'label', 'LABELTEXT'), B(12, 'label', '*'), B(13, 'label', '† '),
+  B(9, 'heading', '남은 제목'), B(10, 'h1', '프롤로그'), B(11, 'para', '끝'),
+];
+const tpl = { imprint: '', layout: {}, sizes: {}, page_css: '', css: '', font_link: '' };
+const build = (chapters: unknown[]) =>
+  PkgBuild.build({ template: tpl, book: { title: 'T' }, lang: 'ko', chapters, figures: [], videos: [], qrBase: '' } as never);
+
+test('docx 두 원고는 나누지 않고 원고 하나 = 장 하나', () => {
+  const ms = [
+    { filename: 'Section1 (A).docx', blocks: [B(1, 'h1', 'x')] },
+    { filename: 'Section2 (B).docx', blocks: [B(1, 'h1', 'y')] },
+  ];
+  assert.equal(needsSplit(ms), false);
+  assert.deepEqual(toChapters(ms), [
+    { id: 'S1', no: 1, author: 'A', label: 'Section1 (A).docx', blocks: ms[0].blocks },
+    { id: 'S2', no: 2, author: 'B', label: 'Section2 (B).docx', blocks: ms[1].blocks },
+  ]);
+});
+
+test('part·h1 없는 PDF는 나누지 않는다', () => {
+  assert.equal(needsSplit([{ filename: 'a.PDF', blocks: [B(1, 'para'), B(2, 'h2')] }]), false);
+});
+
+test('PDF 한 원고를 부·장으로 나눈다', () => {
+  const ms = [{ filename: 'book.pdf', blocks: pdfBlocks() }];
+  assert.equal(needsSplit(ms), true);
+  const ch = toChapters(ms);
+  assert.equal(ch.length, 3);
+  assert.deepEqual([ch[0].id, ch[0].kind, ch[0].chapLabel, ch[0].title, ch[0].blocks], ['P1', 'part', '1부', '원인', []]);
+  assert.deepEqual([ch[1].id, ch[1].no, ch[1].chapLabel, ch[1].title], ['S1', 1, '1장', '두 가지']);
+  assert.deepEqual(ch[1].blocks.map(b => b.type), ['para', 'h1', 'h2', 'break', 'para', 'label', 'h2']);
+  assert.deepEqual([ch[2].id, ch[2].no, ch[2].chapLabel, ch[2].title], ['S2', 2, null, '프롤로그']);
+  assert.deepEqual(ch[2].blocks.map(b => b.type), ['h1', 'para']);
+});
+
+test('첫 장 앞 본문은 사라지지 않고, 한글 원고는 번호를 이어 받는다', () => {
+  const ms = [
+    { filename: 'book.pdf', blocks: [B(1, 'para', '앞'), B(2, 'h1', '1장 가')] },
+    { filename: '3 (C).hwp', blocks: [B(1, 'h1', 'z')] },
+  ];
+  const ch = toChapters(ms);
+  assert.deepEqual(ch[0].blocks.map(b => b.text), ['앞', '1장 가']);
+  assert.deepEqual([ch[1].id, ch[1].no, ch[1].author], ['S2', 2, 'C']);
+});
+
+test('PkgBuild: 부 쪽·번호 없는 장·장면 구분·각주(label)는 작은 글씨, 기호만 있는 줄은 뺌', () => {
+  const pk = build(toChapters([{ filename: 'book.pdf', blocks: pdfBlocks() }]));
+  const [p1, s1, s2] = pk.chapters;
+  assert.match(p1.header, /part-open/);
+  assert.match(p1.header, /1부/);
+  assert.match(p1.header, /<h1>원인<\/h1>/);
+  assert.equal(p1.blocks.length, 0);
+  assert.match(s1.header, /1장/);
+  assert.doesNotMatch(s2.header, /chap-no/);
+  assert.match(s2.header, /프롤로그/);
+  const all = pk.chapters.flatMap((c: { blocks: { html: string }[] }) => c.blocks.map(b => b.html)).join('');
+  assert.match(all, /class="scene-break"/);
+  assert.match(all, /<p class="fn" id="[^"]+">LABELTEXT<\/p>/);
+  assert.doesNotMatch(all, />\*<|>†/);
+  assert.match(pk.css, /\.fn\{/);
+  assert.match(pk.css, /\.scene-break/);
+});
+
+test('PkgBuild: 필드 없는 장은 지금 동작 그대로', () => {
+  const pk = build([{ id: 'S1', no: 1, author: '', label: 'x', blocks: [B(1, 'h1', '제목'), B(2, 'label', 'L')] }]);
+  assert.match(pk.chapters[0].header, /절 1/);
+  assert.match(pk.chapters[0].blocks[0].html, />L</);
+  assert.doesNotMatch(pk.css, /scene-break/);
+});
+
+test('PkgBuild: 번호 있는 장만 data-label 표식, 옛 장은 표식 없음', () => {
+  const pk = build(toChapters([{ filename: 'book.pdf', blocks: pdfBlocks() }]));
+  assert.match(pk.chapters[1].header, /data-label="1장"/);
+  assert.doesNotMatch(pk.chapters[2].header, /data-label/);
+  assert.doesNotMatch(pk.chapters[0].header, /data-label/);
+  assert.equal(pk.chapters[1].chap_label, '1장');
+  const old = build([{ id: 'S1', no: 1, author: '', label: 'x', blocks: [B(1, 'h1', '제목')] }]);
+  assert.doesNotMatch(old.chapters[0].header, /data-label/);
+  assert.equal('chap_label' in old.chapters[0], false);
+});
+
+test('PkgBuild: 부 라벨이 없으면 chap-no 없음, 제목 없는 장은 h1 없음', () => {
+  const pk = build([
+    { id: 'P1', no: 0, author: '', label: 'x', kind: 'part', chapLabel: null, title: '프롤로그부', blocks: [] },
+    { id: 'S1', no: 1, author: '', label: 'x', blocks: [B(1, 'para', '앞')], chapLabel: null, title: '' },
+  ]);
+  assert.doesNotMatch(pk.chapters[0].header, /chap-no/);
+  assert.match(pk.chapters[0].header, /part-open/);
+  assert.doesNotMatch(pk.chapters[1].header, /<h1>/);
+  assert.equal(pk.chapters[1].blocks.length, 1);
+});
+
+test('빈 제목: 1장.만 있으면 라벨이 제목', () => {
+  const ch = toChapters([{ filename: 'a.pdf', blocks: [B(1, 'h1', '1장.'), B(2, 'para')] }]);
+  assert.deepEqual([ch[0].chapLabel, ch[0].title], ['1장', '1장']);
+});
+
+test('PDF 뒤 DOCX: 번호가 이어지고 docx 라벨은 파일 이름', () => {
+  const ch = toChapters([
+    { filename: 'book.pdf', blocks: [B(1, 'h1', '1장 가'), B(2, 'h1', '2장 나')] },
+    { filename: 'Section9 (K).docx', blocks: [B(1, 'h1', 'x')] },
+  ]);
+  assert.deepEqual(ch.map(c => c.id), ['S1', 'S2', 'S3']);
+  assert.equal(ch[2].label, 'Section9 (K).docx');
+  assert.equal(ch[2].author, 'K');
+  assert.equal(ch[2].chapLabel, undefined);
+});
+
+test('부만 있는 PDF: 부 번호표가 이어지고 남은 글은 제목 없는 장으로 보존', () => {
+  const ch = toChapters([{ filename: 'p.pdf', blocks: [B(1, 'part', '1부 가'), B(2, 'para', '글'), B(3, 'part', '2부 나'), B(4, 'para', '글2')] }]);
+  assert.deepEqual(ch.map(c => c.id), ['P1', 'P2', 'S1']);
+  assert.equal(ch[2].title, '');
+  assert.equal(ch[2].chapLabel, null);
+  assert.deepEqual(ch[2].blocks.map(b => b.text), ['글', '글2']);
+});
