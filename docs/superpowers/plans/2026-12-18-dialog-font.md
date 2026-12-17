@@ -93,3 +93,41 @@
   - 대화 블록은 `need()`(확인 남음)에 들어가지 않아야 함 — '원고 확인 완료로 바꾸기' 조건이 바뀌지 않게.
 - [ ] **Step 6: `npm test`, `npx tsc --noEmit`, `npx eslint .`, `npm run build` 통과**
 - [ ] **Step 7: 커밋** `원고 구조 확인: 대화 문단 찾기·대화 종류, 변환 확인 저장이 블록 부가 칸을 지우던 버그`
+
+### Task 3: '건강' 테마 새 디자인 (스펙 2부)
+
+**Files:**
+- Modify: `next/lib/output.ts` (건강 테마 CSS·글꼴 link 덧붙이기), `next/tests/output.test.ts`
+- Modify: `next/lib/engine/pkgbuild.js` (`.book p.dialog`가 `var(--dialog-font, …)` 사용), `next/tests/pdfchapters.test.ts` (CSS 기대값 갱신)
+- Modify: `next/app/layout/LayoutScreen.tsx` (optimize에 넘기는 pkg가 건강 테마도 덧붙이게 — 지금 `essayPkg` 쓰는 자리)
+
+**Interfaces:**
+- Produces: `export const HEALTH_CSS: string`, `export const HEALTH_FONT_LINK: string` in `lib/output.ts`.
+- Produces: `decorate(html, { theme, accent })` — theme `health`이면 `</style>` 앞에 `HEALTH_CSS`, 그리고 `<style>` 앞(=head 안)에 `HEALTH_FONT_LINK`를 넣음. essay는 지금과 같음. 그 밖은 입력 그대로.
+- Produces: `themePkg(pkg, theme, accent)` — essay면 지금 `essayPkg`와 같은 결과, health면 `{...pkg, css: pkg.css + HEALTH_CSS, font_link: (pkg.font_link||'') + HEALTH_FONT_LINK}`, 그 밖은 같은 pkg. `essayPkg`는 `themePkg`의 별칭으로 남겨 기존 호출이 깨지지 않게(또는 호출 자리를 `themePkg`로 바꿈).
+
+값(그대로 씀):
+- `HEALTH_FONT_LINK = '<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet">'`
+- 규칙은 모두 `html[data-theme=health]`로 시작:
+  - 변수: `--body-font:"Gowun Batang","Noto Serif KR",serif;--dialog-font:"Gowun Dodum","Noto Sans KR",sans-serif`
+  - `.book{--base:11pt;--lh:1.9}`
+  - `.book p{margin-bottom:1.05em}` (문단 사이)
+  - `.book h2{font-family:"Jua","Noto Sans KR",sans-serif;font-weight:400;border:0;border-left:0;padding-left:0;display:flex;align-items:center;gap:.4em}`
+  - `.book h2::before{content:'';flex:none;width:1.15em;height:1.15em;background:var(--accent2);-webkit-mask:url("data:image/svg+xml,…") center/contain no-repeat;mask:url("data:image/svg+xml,…") center/contain no-repeat}` — SVG는 Lucide 'brain'(viewBox 0 0 24 24, fill none, stroke black, stroke-width 2, round cap/join), 아래 path 9개. 파일 위에 출처·라이선스 한 줄(Lucide, ISC).
+    ```
+    M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z
+    M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z
+    M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4
+    M17.599 6.5a3 3 0 0 0 .399-1.375
+    M6.003 5.125A3 3 0 0 0 6.401 6.5
+    M3.477 10.896a4 4 0 0 1 .585-.396
+    M19.938 10.5a4 4 0 0 1 .585.396
+    M6 18a4 4 0 0 1-1.967-.516
+    M19.967 17.484A4 4 0 0 1 18 18
+    ```
+- pkgbuild: `.book p.dialog{font-family:var(--dialog-font,"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif)}`; 영어 줄은 그대로.
+
+- [ ] **Step 1: 실패하는 시험** (`tests/output.test.ts`): health decorate가 `</style>` 앞에 HEALTH_CSS, head 안에 HEALTH_FONT_LINK를 정확히 한 번 넣음 / medical·classic은 입력 그대로 / essay 결과는 이전과 같음 / `themePkg(pkg,'health')`의 css·font_link가 덧붙여지고 원래 pkg는 바뀌지 않음 / HEALTH_CSS의 모든 규칙이 `html[data-theme=health]`로 시작 / HEALTH_CSS에 `mask:url("data:image/svg+xml,` 포함, `border-left` 막대를 0으로.
+- [ ] **Step 2: 구현** (output.ts, pkgbuild.js, LayoutScreen.tsx의 optimize 자리)
+- [ ] **Step 3: `npm test`, `npx tsc --noEmit`, 건드린 파일 eslint, `npm run build` 통과**
+- [ ] **Step 4: 커밋** `건강 테마: 고운바탕 본문·고운돋움 대화·주아 소제목+뇌 아이콘, 11pt/1.9`
