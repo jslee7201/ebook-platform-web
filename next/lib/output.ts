@@ -74,7 +74,7 @@ const FRONT_CSS =
   `${F} .toc-head{border:0;background:none;padding:0;margin:0 0 1.2em;font-size:1.4em;color:inherit}` +
   `${F} .toc ol{list-style:none;padding:0;margin:0}` +
   `${F} .toc a,${F} .toc .toc-a{display:flex;gap:.6em;color:inherit;text-decoration:none}` +
-  `${F} .toc-t{flex:1}${F} .toc-1{font-weight:700;margin-top:.7em}${F} .toc-2{padding-left:1.5em}`;
+  `${F} .toc-t{flex:1}${F} .toc-1{font-weight:700;margin-top:.7em}${F} .toc-2{padding-left:1.5em}${F} .toc-part{font-weight:800;margin-top:1.4em}`;
 
 // e-book 앞표지(lib/cover.ts ebookCoverHtml): 이름 있는 쪽 ecover(여백 0·머리 칸 없음)에 판 전체를 채움.
 // 높이는 쪽 높이 - 2px(반올림으로 넘쳐 빈 쪽이 생기지 않게). 앞부분 쪽처럼 쪽 번호를 세지 않음(OUTPUT_POST_CSS)

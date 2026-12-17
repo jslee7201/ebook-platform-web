@@ -17,3 +17,9 @@ test('english labels and imprint fallback', () => {
   assert.ok(h.includes('All rights &lt;reserved&gt;')); assert.ok(!h.includes('정가'));
   assert.ok(tocHtml([], 'en').includes('Contents'));
 });
+
+test('toc part entry gets toc-part class', () => {
+  const h = tocHtml([{ level: 1, text: '1부 원인', page: 3, id: 'P1', part: true }, { level: 1, text: '두 가지', page: 5, id: 'S1' }], 'ko');
+  assert.ok(h.includes('<li class="toc-1 toc-part">'));
+  assert.ok(h.includes('<li class="toc-1">'));
+});
