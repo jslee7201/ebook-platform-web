@@ -61,6 +61,7 @@ export function ProofScreen() {
   const pendingV = useRef<number | null>(first.v); // 주소의 v가 실제로 있는지 첫 목록에서 확인
 
   const [makingId, setMakingId] = useState<number | null>(null); // 이 탭에서 지금 만드는 확인본
+  const [failedIds, setFailedIds] = useState<number[]>([]); // 이 탭에서 만들다 실패한 확인본(바로 정리 가능)
   const { done, mine: mineAll } = visibleProofs(rows, uid);
   const mine = mineAll.filter((r) => r.id !== makingId);
   const proof = done.find((r) => r.version === ver) ?? null;
@@ -256,6 +257,7 @@ export function ProofScreen() {
       const em = err instanceof Error ? err.message : String(err);
       if (!started) setMakeMsg({ t: `PDF를 열지 못했습니다: ${em}. 아래 "만들다 멈춘 확인본"에서 정리할 수 있습니다.`, bad: true });
       else setMakeMsg({ t: `${at}쪽에서 멈췄습니다: ${em}. 아래 "만들다 멈춘 확인본"에서 정리할 수 있습니다.`, bad: true });
+      setFailedIds((xs) => [...xs, id]);
       if (bookRef.current === b) loadProofs(b);
     } finally {
       makingRef.current = false;
@@ -357,7 +359,7 @@ export function ProofScreen() {
             {mine.map((p) => (
               <div key={p.id} className="row">
                 <span>v{p.version} {p.label} · {ymd(p.created_at)}</span>
-                {stale(p) ? <button type="button" className="btn ghost" disabled={busyDel === p.id} onClick={() => cleanUp(p)}>{busyDel === p.id ? '정리하는 중…' : '정리하기'}</button>
+                {stale(p) || failedIds.includes(p.id) ? <button type="button" className="btn ghost" disabled={busyDel === p.id} onClick={() => cleanUp(p)}>{busyDel === p.id ? '정리하는 중…' : '정리하기'}</button>
                   : <span className="note">만드는 중…</span>}
               </div>
             ))}
