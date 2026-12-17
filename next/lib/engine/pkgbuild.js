@@ -15,6 +15,10 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
 .book aside.video .vt{font-family:var(--head-font);font-weight:700;color:var(--accent)}
 .book aside.video .vs{font-size:.85em;color:var(--muted)}
 .book .chap-open .by{display:block;font-size:.55em;font-weight:400;color:var(--muted);margin-top:.4em}`;
+  const SPLIT_CSS = `
+.book .scene-break{text-align:center;text-indent:0;margin:1.2em 0;letter-spacing:.4em;color:var(--muted)}
+.book .part-open{text-align:center;padding-top:30%;break-before:page;break-after:page}
+.book .part-open h1{margin-top:.4em}`;
   const EN_FONTS = '<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&family=Noto+Serif:wght@400;700&family=Noto+Sans+SC:wght@400;700&family=Noto+Serif+SC:wght@400;700&display=swap" rel="stylesheet">';
 
   // fig.no 'S2-F1' → 장 2, 본문 표기 '1' / 'S3-F2-4' → '2-4'
@@ -29,7 +33,8 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
       const chNo = c.no ?? ci + 1;
       const head = c.blocks.find(b => b.type === 'h1');
       // 장 번호 표식(SECTION n)과 겹치는 제목 앞 'Section 1.' 'Section II:'는 화면에서만 뺌(원고는 그대로)
-      const title = head ? head.text.replace(/^\s*Section\s+(?:\d+|[IVX]+)\s*[.:]\s*/i, '') : `Section ${chNo}`;
+      const split = c.kind != null || c.chapLabel !== undefined || c.title != null;   // 장 나누기를 거친 장
+      const title = c.title != null ? c.title : head ? head.text.replace(/^\s*Section\s+(?:\d+|[IVX]+)\s*[.:]\s*/i, '') : `Section ${chNo}`;
       const figs = figures.filter(f => { const p = figParts(f.no); return p && p.ch === chNo; });
       const vids = videos.filter(v => (v.section || '').replace(/\D/g, '') === String(chNo));
       const placedF = new Set(), placedV = new Set();
@@ -53,6 +58,8 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
       const vidHtml = v => `<aside class="box video" role="note" id="vid-${esc(v.code)}"><img src="${esc(qrBase + v.code + '.png')}" alt="QR code for ${esc(v.label)}"/><div><div class="vt">${esc(v.label)}. ${esc(v.title)}</div><div>${esc(v.description || '')}</div><div class="vs">${v.duration_sec ? 'Running time ' + mmss(v.duration_sec) + ' · ' : ''}Scan the QR code to watch.</div></div></aside>`;
       for (const b of c.blocks) {
         if (b === head) continue;
+        if (b.type === 'skip' || (split && b.type === 'label')) continue;   // PDF 원고에서 뺀 줄·꼬리표
+        if (b.type === 'break') { push('p', `<p class="scene-break" id="${esc(c.id)}-b${b.seq}">· · ·</p>`); continue; }
         if (b.type === 'figure') continue;            // 원고 속 그림은 그림 대장의 이미지로 대신함
         if (b.type === 'list') { (list ||= []).push(b.text); continue; }
         flushList();
@@ -78,17 +85,20 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
       for (const v of vids) if (!placedV.has(v.code)) push('aside', vidHtml(v));
       (out.filter(o => o.fig)).forEach(o => used.add(o.fig));
       const by = c.author ? `<span class="by">${esc(c.author)}</span>` : '';
-      const header = `<header class="chap-open" id="${esc(c.id)}"><div class="chap-no">${lang === 'en' ? 'SECTION' : '절'} ${chNo}</div><h1>${esc(title)}${by}</h1></header>`;
+      let header = `<header class="chap-open" id="${esc(c.id)}"><div class="chap-no">${lang === 'en' ? 'SECTION' : '절'} ${chNo}</div><h1>${esc(title)}${by}</h1></header>`;
+      if (c.kind === 'part') header = `<header class="chap-open part-open" id="${esc(c.id)}"><div class="chap-no">${esc(c.chapLabel)}</div><h1>${esc(title)}</h1></header>`;
+      else if (c.chapLabel === null) header = `<header class="chap-open" id="${esc(c.id)}"><h1>${esc(title)}${by}</h1></header>`;
+      else if (typeof c.chapLabel === 'string') header = `<header class="chap-open" id="${esc(c.id)}"><div class="chap-no">${esc(c.chapLabel)}</div><h1>${esc(title)}${by}</h1></header>`;
       return { id: c.id, num: chNo, title, label: c.label || '', header, blocks: out, cite: {}, lost_chars: 0, citePrefix: `S${chNo}-F` };
     });
     const files = [...new Set(outCh.flatMap(c => c.blocks).flatMap(b => [...b.html.matchAll(/data-file="([^"]+)"/g)].map(m => m[1])))];
     return {
       format: 'ebook-layout-package/1', book_title: book.title, imprint: template.imprint, lang, layout: layout || template.layout,
       sizes: template.sizes, page_css: template.page_css,
-      css: template.css + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
+      css: template.css + (chapters.some(c => c.kind != null || c.chapLabel !== undefined || c.title != null) ? SPLIT_CSS : '') + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
       cite: lang === 'en' ? { pattern: '(?:Figure|Fig\\.?)\\s*(\\d+(?:-\\d+)?)' } : null,
       chapters: outCh, figure_files: files, built_from: 'site:structured_blocks', built_at: new Date().toISOString()
     };
   }
-  const api = { build, figParts, version: '1.2' };
+  const api = { build, figParts, version: '1.3' };
   export const PkgBuild = api;
