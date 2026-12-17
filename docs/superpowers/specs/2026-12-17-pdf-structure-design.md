@@ -104,6 +104,7 @@
 - `lib/engine/layoutengine.js` 수정 금지.
 - 새 라이브러리 금지. 분류·장 나누기 규칙은 React·Supabase 없는 `lib/*.ts`에 두고 `npm test`(node --test)로 시험.
 - DB 구조 변경 없음(블록 `type`은 글자 칸, `infer_rule`·`infer_confidence`·`confirmed_at`은 이미 있음). 다르면 설계서를 고치고 사용자에게 알린다.
+  - 구현 중 확인: `structured_blocks.type`에 허용 값 제약이 있어 `part`·`break`·`skip`을 더하는 변경을 사용자 승인 후 운영에 적용했다(2026-12-17, `sql/2026-12-17-pdf-structure-types.sql`). 그 밖의 구조 변경은 없다.
 - 운영 DB에 쓰는 확인(『뇌졸중』 원고에 단계 저장, 패키지 다시 만들기)은 사용자에게 먼저 묻는다.
 - 지금 세 권의 패키지·미리보기 결과 불변.
 
