@@ -36,6 +36,8 @@ export function Header() {
   // 화면을 옮기면 열린 메뉴를 닫음
   useEffect(() => { navRef.current?.querySelectorAll('details').forEach(d => (d.open = false)); }, [path]);
 
+  if (path.startsWith('/proof/view')) return null; // 저자용 링크 화면은 머리글 없음
+
   return (
     <>
       <header className="top">
