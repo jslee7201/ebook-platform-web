@@ -25,7 +25,7 @@
   - RLS: 읽기·추가 `is_member()`; 고치기 `is_member()`(이름·상태·쪽 수 채우기); 지우기 `is_admin() or (status='만드는 중' and created_by=auth.uid())`.
 - 표 `proof_links`: `id bigint identity`, `proof_id bigint → proofs(id) on delete cascade`, `token_hash text unique not null`(토큰의 SHA-256 16진수 — 토큰 자체는 저장하지 않음), `expires_at timestamptz not null`, `revoked_at timestamptz`, `note text`(예 '김○○ 저자'), `created_by uuid default auth.uid()`, `created_at`. RLS: 읽기·추가·고치기(거두기) `is_member()`; 지우기 `is_admin()`. **익명(anon)에게는 어떤 권한도 없음.**
 - 저장소 `proof-pages`(비공개, 파일당 10MB, `image/jpeg`만). 경로 `{book}/{proof_id}/p{쪽 번호 3자리}.jpg`. 정책: 읽기·올리기·덮어쓰기 `is_member()`; 지우기 `is_admin() or owner = auth.uid()`(올린 본인이 실패한 판 정리). 익명 정책 없음.
-- **Edge Function `proof-share`**(새로 배포): 요청 `{ token }` → 토큰 SHA-256으로 `proof_links` 찾기 → 없음/거둠/기한 지남이면 410과 짧은 한국어 메시지 → 맞으면 그 `proofs` 행이 `완료`인지 확인하고, 서비스 키로 그 확인본 폴더의 사진 서명 URL(1시간) 전체를 만들어 `{ title(책 제목), label, version, pages, expires_at, urls[] }`만 돌려준다. 책 id·다른 판·원고 정보는 돌려주지 않는다. JWT 확인은 끔(익명 호출), 대신 토큰이 곧 권한. 토큰은 32바이트 무작위(base64url, 43자).
+- **Edge Function `proof-share`**(새로 배포): 요청 `{ token }` → 토큰 SHA-256으로 `proof_links` 찾기 → 없음/거둠/기한 지남이면 410과 짧은 한국어 메시지 → 맞으면 그 `proofs` 행이 `완료`인지 확인하고, 서비스 키로 그 확인본 폴더의 사진 서명 URL(10분) 전체를 만들어 `{ title(책 제목), label, version, pages, expires_at, urls[] }`만 돌려준다. 책 id·다른 판·원고 정보는 돌려주지 않는다. JWT 확인은 끔(익명 호출), 대신 토큰이 곧 권한. 토큰은 32바이트 무작위(base64url, 43자).
 - 변경 SQL은 `sql/2026-12-17-proof-viewer.sql`로 남긴다.
 
 ### 4.2 화면 `/proof` — '확인본 넘겨 보기'
@@ -41,7 +41,7 @@
 ### 4.2a 저자에게 보낼 링크
 - 확인본 하나를 골랐을 때 '저자에게 보낼 링크' 구역: 받는 사람 메모(선택), 기한(7일/14일(기본)/30일) → '링크 만들기'. 브라우저가 토큰을 만들고 해시만 `proof_links`에 넣은 뒤, 전체 링크 `https://<사이트>/proof/view?t=<토큰>`을 **한 번만** 보여 주고 '복사' 단추를 둔다(나중에 다시 볼 수 없음 — 잃어버리면 새로 만듦).
 - 그 확인본의 링크 목록: 메모·만든 날·기한·상태(쓸 수 있음/기한 지남/거둠) + '거두기'(즉시 막힘).
-- 저자용 화면 `/proof/view?t=…`: **로그인 검사 밖**(머리글의 메뉴·로그인 단추 없이), `proof-share`를 불러 받은 사진으로 4.3과 같은 넘겨 보기. 위에 '책 제목 · 이름(v번호) · 링크 기한 YYYY-MM-DD까지'. 서명 URL이 1시간 뒤 끝나면(사진 오류) 함수를 다시 불러 새로 받는다. 링크가 안 되면 '이 링크는 기한이 지났거나 거둬졌습니다. 출판사에 새 링크를 요청해 주세요.'
+- 저자용 화면 `/proof/view?t=…`: **로그인 검사 밖**(머리글의 메뉴·로그인 단추 없이), `proof-share`를 불러 받은 사진으로 4.3과 같은 넘겨 보기. 위에 '책 제목 · 이름(v번호) · 링크 기한 YYYY-MM-DD까지'. 서명 URL이 10분 뒤 끝나면(사진 오류; 짧게 둬서 거두기가 이미 열린 화면에도 10분 안에 듣는다) 함수를 다시 불러 새로 받는다. 링크가 안 되면 '이 링크는 기한이 지났거나 거둬졌습니다. 출판사에 새 링크를 요청해 주세요.'
 - 저자용 화면은 검색엔진에 안 잡히게 `noindex`.
 
 ### 4.3 넘겨 보기

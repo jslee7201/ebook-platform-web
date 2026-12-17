@@ -40,6 +40,9 @@ async function deleteProof(book: string, proof: Pick<Proof, 'id' | 'pages'>): Pr
   return { failed: 0 };
 }
 
+/** 만드는 중 행이 30분 넘게 그대로면 멈춘 것으로 본다(다른 탭에서 만드는 중일 수 있음). */
+const stale = (p: Proof) => Date.now() - new Date(p.created_at).getTime() > 30 * 60000;
+
 export function ProofScreen() {
   const { session, profile } = useAuth();
   const uid = session?.user.id ?? null;
@@ -57,18 +60,22 @@ export function ProofScreen() {
   const bookRef = useRef<string | undefined>(undefined);
   const pendingV = useRef<number | null>(first.v); // 주소의 v가 실제로 있는지 첫 목록에서 확인
 
-  const { done, mine } = visibleProofs(rows, uid);
+  const [makingId, setMakingId] = useState<number | null>(null); // 이 탭에서 지금 만드는 확인본
+  const { done, mine: mineAll } = visibleProofs(rows, uid);
+  const mine = mineAll.filter((r) => r.id !== makingId);
   const proof = done.find((r) => r.version === ver) ?? null;
   const proofId = proof?.id ?? null;
   const proofPages = proof?.pages ?? 0;
 
   // ---------- 주소(?book=&v=&p=) ----------
-  const writeUrl = useCallback((b: string | undefined, v: number | null, p?: number) => {
+  const writeUrl = useCallback((b: string | undefined, v: number | null, p?: number, flip = false) => {
     const q = new URLSearchParams();
     if (b) q.set('book', b);
     if (v) q.set('v', String(v));
     if (v && p && p > 1) q.set('p', String(p));
-    router.replace(`/proof${q.size ? '?' + q : ''}`, { scroll: false });
+    const url = `/proof${q.size ? '?' + q : ''}`;
+    if (flip) window.history.replaceState(null, '', url); // 쪽 넘김은 화면을 다시 그리지 않고 주소만 바꿈
+    else router.replace(url, { scroll: false });
   }, [router]);
 
   // ---------- 불러오기 ----------
@@ -138,7 +145,7 @@ export function ProofScreen() {
   }, [book, proofId, proofPages, sigTick]);
   const urls = sig && sig.proofId === proofId ? sig : null;
 
-  const onPage = useCallback((p: number) => { writeUrl(book, ver, p); }, [writeUrl, book, ver]);
+  const onPage = useCallback((p: number) => { writeUrl(book, ver, p, true); }, [writeUrl, book, ver]);
   // 사진이 깨지면 다시 받되, 같은 확인본은 60초에 한 번까지. 그 안에 또 깨지면 멈추고 안내.
   const lastRefetch = useRef<{ proofId: number; at: number } | null>(null);
   const [sigStuck, setSigStuck] = useState<number | null>(null);
@@ -229,26 +236,30 @@ export function ProofScreen() {
       return;
     }
     const { id, version } = ins.data as { id: number; version: number };
-    let at = 1, bytes = 0, pw = 0, ph = 0;
+    setMakingId(id);
+    let started = false, at = 1, bytes = 0, pw = 0, ph = 0;
     try {
       const pages = await renderPdfToJpegs(file, async (n, total, blob, w, h) => {
-        at = n;
+        started = true; at = n;
         setProgress({ n, total });
         const { error } = await sb.storage.from(BUCKET).upload(pagePath(b, id, n), blob, { contentType: 'image/jpeg', upsert: true });
         if (error) throw new Error(error.message);
         bytes += blob.size;
         if (n === 1) { pw = w; ph = h; }
       });
-      const { error } = await sb.from('proofs').update({ pages, bytes, page_w: pw, page_h: ph, status: '완료' }).eq('id', id);
-      if (error) throw new Error(error.message);
+      const { data: upd, error } = await sb.from('proofs').update({ pages, bytes, page_w: pw, page_h: ph, status: '완료' }).eq('id', id).select('id').single();
+      if (error || !upd) throw new Error(error?.message ?? '확인본 정보를 저장하지 못했습니다.');
       setMakeMsg({ t: `확인본 v${version}(${pages}쪽)을 만들었습니다.`, bad: false });
       setFile(null); setEstPages(null); setLabel('');
       if (bookRef.current === b) { await loadProofs(b); openProof(version); }
     } catch (err) {
-      setMakeMsg({ t: `${at}쪽에서 멈췄습니다: ${err instanceof Error ? err.message : String(err)}. 아래 "만들다 멈춘 확인본"에서 정리할 수 있습니다.`, bad: true });
+      const em = err instanceof Error ? err.message : String(err);
+      if (!started) setMakeMsg({ t: `PDF를 열지 못했습니다: ${em}. 아래 "만들다 멈춘 확인본"에서 정리할 수 있습니다.`, bad: true });
+      else setMakeMsg({ t: `${at}쪽에서 멈췄습니다: ${em}. 아래 "만들다 멈춘 확인본"에서 정리할 수 있습니다.`, bad: true });
       if (bookRef.current === b) loadProofs(b);
     } finally {
       makingRef.current = false;
+      setMakingId(null);
       setMaking(false); setProgress(null);
     }
   }
@@ -346,7 +357,8 @@ export function ProofScreen() {
             {mine.map((p) => (
               <div key={p.id} className="row">
                 <span>v{p.version} {p.label} · {ymd(p.created_at)}</span>
-                <button type="button" className="btn ghost" disabled={busyDel === p.id} onClick={() => cleanUp(p)}>{busyDel === p.id ? '정리하는 중…' : '정리하기'}</button>
+                {stale(p) ? <button type="button" className="btn ghost" disabled={busyDel === p.id} onClick={() => cleanUp(p)}>{busyDel === p.id ? '정리하는 중…' : '정리하기'}</button>
+                  : <span className="note">만드는 중…</span>}
               </div>
             ))}
           </div>

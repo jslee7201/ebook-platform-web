@@ -80,8 +80,9 @@ Deno.serve(async (req: Request) => {
   const paths: string[] = [];
   for (let p = 1; p <= proof.pages; p++) paths.push(pagePath(proof.book_id, proof.id, p));
 
-  const { data: signed, error } = await sb.storage.from('proof-pages').createSignedUrls(paths, 3600);
+  const { data: signed, error } = await sb.storage.from('proof-pages').createSignedUrls(paths, 600); // 10분: 거두기가 이미 열린 화면에도 10분 안에 듣게
   if (error || !signed || signed.length !== paths.length || signed.some((s) => !s.signedUrl || s.error)) {
+    console.error('proof-share', 'createSignedUrls', error?.message ?? 'incomplete result');
     return json({ error: '사진을 불러오지 못했습니다.' }, 500);
   }
 

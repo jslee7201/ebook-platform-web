@@ -112,24 +112,25 @@ create policy proof_links_del on public.proof_links for delete using (is_admin()
 
 grant select, insert, update, delete on public.proofs to authenticated;
 grant select, insert, update, delete on public.proof_links to authenticated;
+revoke all on public.proofs, public.proof_links from anon;
 
 -- 비공개 저장소: 사진(JPEG) 한 장 10MB까지.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('proof-pages', 'proof-pages', false, 10485760, array['image/jpeg'])
 on conflict (id) do nothing;
 
-drop policy if exists proof_read on storage.objects;
-create policy proof_read on storage.objects for select
+drop policy if exists proof_pages_read on storage.objects;
+create policy proof_pages_read on storage.objects for select
   using (bucket_id = 'proof-pages' and is_member());
-drop policy if exists proof_ins on storage.objects;
-create policy proof_ins on storage.objects for insert
+drop policy if exists proof_pages_ins on storage.objects;
+create policy proof_pages_ins on storage.objects for insert
   with check (bucket_id = 'proof-pages' and is_member());
-drop policy if exists proof_upd on storage.objects;
-create policy proof_upd on storage.objects for update
+drop policy if exists proof_pages_upd on storage.objects;
+create policy proof_pages_upd on storage.objects for update
   using (bucket_id = 'proof-pages' and is_member())
   with check (bucket_id = 'proof-pages' and is_member());
-drop policy if exists proof_del on storage.objects;
-create policy proof_del on storage.objects for delete
+drop policy if exists proof_pages_del on storage.objects;
+create policy proof_pages_del on storage.objects for delete
   using (bucket_id = 'proof-pages' and (is_admin() or owner = auth.uid()));
 
 commit;
