@@ -121,3 +121,52 @@ test('부만 있는 PDF: 부 번호표가 이어지고 남은 글은 제목 없�
   assert.equal(ch[2].chapLabel, null);
   assert.deepEqual(ch[2].blocks.map(b => b.text), ['글', '글2']);
 });
+
+// --- [그림 N-M] 설명 줄 자리 그림 ---
+import { parseCaption, normNo } from '../lib/pdffigures.ts';
+const buildF = (chapters: unknown[], figures: unknown[], lang = 'ko') =>
+  PkgBuild.build({ template: tpl, book: { title: 'T' }, lang, chapters, figures, videos: [], qrBase: '' } as never);
+const splitCh = (blocks: unknown[]) => [{ id: 'S1', no: 1, kind: null, chapLabel: '1장', title: '가', blocks }];
+
+test('장 나눈 PDF 장: 설명 줄 자리에 그림, 설명 문단은 내지 않음', () => {
+  const pk = buildF(splitCh([B(1, 'para', '앞'), B(2, 'para', '[그림 1-1] 설명')]),
+    [{ no: '1-1', caption: '설명', source_files: ['PDF-1-1-1.jpg'] }]);
+  const html = pk.chapters[0].blocks.map((b: { html: string }) => b.html).join('');
+  assert.match(html, /<figure id="fig-1-1"/);
+  assert.match(html, /그림 1-1/);
+  assert.match(html, /data-file="PDF-1-1-1.jpg"/);
+  assert.doesNotMatch(html, /<p id="S1-b2">/);
+  assert.deepEqual(pk.figure_files, ['PDF-1-1-1.jpg']);
+  assert.deepEqual(pk.unplaced_figures, []);
+});
+
+test('장 나눈 장: 줄표 번호·영어 라벨·그림 없음은 figcap-missing, 놓이지 않은 그림은 unplaced_figures', () => {
+  const pk = buildF(splitCh([B(1, 'para', '[그림 1–2] 선 도표')]),
+    [{ no: '9-9', caption: 'x', source_files: ['a.jpg'] }]);
+  assert.match(pk.chapters[0].blocks[0].html, /<p class="figcap-missing" id="fig-1-2">\[그림 1–2\] 선 도표<\/p>/);
+  assert.deepEqual(pk.unplaced_figures, ['9-9']);
+  const en = buildF(splitCh([B(1, 'label', '[그림 연구 이야기 2-1] y')]),
+    [{ no: '연구 이야기 2-1', caption: 'y', source_files: ['b.jpg'] }], 'en');
+  assert.match(en.chapters[0].blocks[0].html, /id="fig-연구_이야기_2-1"/);
+  assert.match(en.chapters[0].blocks[0].html, /<b>Figure 연구 이야기 2-1<\/b>/);
+});
+
+test('옛 장(나누지 않음): S1-F1 그림은 지금처럼 인용 자리에, unplaced 비어 있음', () => {
+  const pk = buildF([{ id: 'S1', no: 1, blocks: [B(1, 'h1', 't'), B(2, 'para', '그림 1.1 참고'), B(3, 'para', '[그림 1-1] 그대로')] }],
+    [{ no: 'S1-F1.1', caption: 'c', source_files: ['f.jpg'] }]);
+  const bl = pk.chapters[0].blocks.map((b: { html: string }) => b.html);
+  assert.match(bl[1], /<figure id="fig-S1-F1.1"/);
+  assert.match(bl[1], /<b>그림 1.1<\/b>/);
+  assert.match(bl[2], /<p id="S1-b3">\[그림 1-1\] 그대로<\/p>/);
+  assert.deepEqual(pk.unplaced_figures, []);
+});
+
+test('엔진과 lib의 설명 줄 해석이 같다', () => {
+  for (const t of ['[그림 1–2] x', '[그림 연구 이야기 2-1] y', '[그림  3 — 4 ] z', '그림 1-1', '[그림 ] q']) {
+    const lib = parseCaption(t);
+    const pk = buildF(splitCh([B(1, 'para', t)]), [{ no: lib ? lib.no : 'none', caption: 'CAP', source_files: ['q.jpg'] }]);
+    const html = pk.chapters[0].blocks.map((b: { html: string }) => b.html).join('');
+    if (lib) { assert.match(html, /<figure /); assert.equal(pk.unplaced_figures.length, 0); assert.ok(normNo(lib.no) === lib.no); }
+    else assert.doesNotMatch(html, /<figure /);
+  }
+});
