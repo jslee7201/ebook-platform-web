@@ -14,4 +14,4 @@ test('unknown or empty kind falls back to professional', () => {
 });
 test('kind list', () => assert.deepEqual(BOOK_KINDS.map(k => k.name), ['전문서', '강의교재', '의학·건강 에세이', '일반 단행본', '건강실용서']));
 test('returned defaults are copies', () => { defaultsFor('essay').outputs.push('x' as any); assert.equal(defaultsFor('essay').outputs.length, 3); });
-test('pod defaults', () => assert.deepEqual(POD_DEFAULTS, { paper_mm: 0.1, bleed_mm: 3, color: 'mono', binding: 'perfect', pad_unit: 2 }));
+test('pod defaults', () => assert.deepEqual(POD_DEFAULTS, { paper_mm: 0.1, bleed_mm: 3, binding: 'perfect', pad_unit: 2 }));

@@ -8,6 +8,8 @@ import { useAuth } from '@/components/AuthProvider';
 import { LayoutEngine as LE0 } from '@/lib/engine/layoutengine';
 import { PkgBuild as PB0 } from '@/lib/engine/pkgbuild';
 import { BOOK_KINDS, defaultsFor, POD_DEFAULTS, type OutputKind } from '@/lib/profiles';
+import { inkOf, type Ink } from '@/lib/ink';
+import { applyInk, figureRisks, type FigureRisk, type InkResult } from '@/lib/inkdom';
 import { decorate, essayPkg, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS } from '@/lib/output';
 import { collectHeadings, countFrontPages, type BookInfo, type Heading } from '@/lib/frontmatter';
 import { padPages, spineMm, coverGeometry } from '@/lib/pod';
@@ -24,6 +26,8 @@ type BuildMs = { id: string; filename: string; convert_status: string; n: number
 type Msg = { text: string; bad?: boolean } | null;
 // 마지막으로 그린 본문 미리보기(실제 그림): 그린 조건 key, 본문 쪽수, 목차용 제목·쪽, 그 HTML, 인쇄용 총 쪽수(표지 책등용)
 type Rendered = { key: string; pages: number; headings: Heading[]; bodyHtml: string; totalPrint?: number };
+// 색 구분 의심 그림 검사(도수 1·2도 미리보기 뒤): 그린 조건 key, 결과(null = 검사 중)
+type Risks = { key: string; list: FigureRisk[] | null };
 
 const fmt = (t: string) => new Date(t).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' });
 const CLS: Record<string, string> = { '같은 쪽': 'ok', '같은 펼침면': '', '떨어짐': 'bad', '인용 없음': 'warn', '빈칸 40mm 넘음': 'warn', '고정': '' };
@@ -36,7 +40,10 @@ const THEME_NAME: Record<string, string> = { medical: '메디컬', classic: '클
 const COVER_NEED = '먼저 인쇄용 출력을 만들어 쪽수를 정해 주세요';
 const SPINE_NOTE = '책등이 6mm 미만이라 책등 글자를 넣지 않았습니다';
 const MONO_NOTE = '흑백 인쇄 설정 — 표지는 보통 컬러이니 인쇄소와 확인';
-const MONO_BODY_NOTE = '흑백 인쇄 설정 — 본문 테마의 색(제목·상자·포인트 색)은 흑백으로 인쇄됩니다. 색 구분에 기대지 않았는지 확인하세요';
+const INK1_NOTE = '1도 — 본문은 먹 한 가지로 나옵니다';
+const INK2_NOTE = '2도 — 먹 + 별색 ';
+const INK_DOWN_NOTE = '별색이 없어 1도로 보여 줍니다';
+const INK_DIFF_NOTE = '책 정보와 다름(저장 안 됨)';
 const OUT_BACK = "미리보기 창은 지금 출력 문서입니다. '현재 배치로 미리보기'를 누르면 본문만으로 돌아옵니다.";
 
 export function LayoutScreen() {
@@ -75,6 +82,11 @@ export function LayoutScreen() {
   const [pbmsg, setPbmsg] = useState('');
   const frRef = useRef<HTMLIFrameElement>(null);
   const curRef = useRef<string | null>(null);   // 불러오는 사이 책을 바꾸면 이전 결과는 버림
+  // 조판 화면에서 고른 도수(저장 안 함). book이 지금 책이 아니면 책 정보의 도수를 씀
+  const [inkPick, setInkPick] = useState<{ book: string | null; v: string } | null>(null);
+  const [risks, setRisks] = useState<Risks | null>(null);
+  const [riskOk, setRiskOk] = useState<Record<string, boolean>>({});   // '확인함' 체크(화면 안에서만)
+  const riskRef = useRef<{ key: string; promise: Promise<FigureRisk[]> } | null>(null);   // 마지막 검사(출력 메시지가 기다려 씀)
   useEffect(() => { curRef.current = cur; }, [cur]);
 
   const opts = () => ({ size, theme, memo: tpl === '학습서' ? 'outer' : 'none', images });
@@ -132,6 +144,7 @@ export function LayoutScreen() {
     const usePins = lay.pins && (!lay.pins_package_version || lay.pins_package_version === pr?.version);
     const pn = usePins ? { ...lay.pins } : {};
     setPins(pn); setPinsDirty(false); setReport([]); setLastState(null); setRendered(null); setOmsg(''); setFinal(null); setTurns(null); setBar(0);
+    riskRef.current = null; setRisks(null); setRiskOk({}); setInkPick(null);
     if (lay.pins && Object.keys(lay.pins).length && lay.pins_package_version && pr && lay.pins_package_version !== pr.version) setPmsg2(`저장된 고정 배치는 패키지 v${lay.pins_package_version} 기준이라 지금(v${pr.version})은 쓰지 않습니다.`);
     else if (Object.keys(pn).length) setPmsg2(`고정한 그림 ${Object.keys(pn).length}개: ${Object.keys(pn).join(', ')}. 자동 계산 때 이 자리·크기를 지킵니다.`);
     const want: string[] = pr?.package?.figure_files || [];
@@ -149,8 +162,19 @@ export function LayoutScreen() {
   const want: string[] = pkg?.figure_files || [];
   const have = want.filter(f => images[f]);
   const ready = !!pkg && have.length >= want.length;
+  // 도수: 책 정보의 값(bookInk, null = 미지정)과 조판 화면에서 고른 값(inkSel: '' = 원래 색, '1'·'2'·'4')
+  const bookInk = inkOf(curBook?.pod);
+  const bookInkSel = bookInk ? String(bookInk.inks) : '';
+  const spotInk = inkOf({ inks: 2, spot: curBook?.pod?.spot });   // 책에 올바른 별색이 있으면 2도, 없으면 1도(downgraded)
+  const has2 = spotInk?.inks === 2;
+  const inkSel = inkPick && inkPick.book === cur ? inkPick.v : bookInkSel;
+  const ink: Ink | null = inkSel === '1' ? (bookInk?.downgraded && bookInkSel === '1' ? bookInk : { inks: 1 })
+    : inkSel === '2' ? (has2 ? spotInk : { inks: 1, downgraded: true })   // 별색 없으면 2도 option이 막혀 있음(방어용)
+    : inkSel === '4' ? { inks: 4 } : null;
+  const inkOn = ink && (ink.inks === 1 || ink.inks === 2) ? ink : null;   // 색을 바꿀 도수(1·2도). 4도·미지정은 applyInk를 부르지 않음
   // 미리보기를 그린 조건. 지금 조건과 다르면 그린 결과(쪽수·목차 쪽 번호)로 출력하지 않음
-  const keyOf = (pn: Record<string, any>) => layoutKey({ tpl, size, theme, pins: pn, pkgVersion: pkgRow?.version ?? null, bookId: cur, ...(theme === 'essay' ? { accent: bookAccent } : {}) });
+  const keyOf = (pn: Record<string, any>) => layoutKey({ tpl, size, theme, pins: pn, pkgVersion: pkgRow?.version ?? null, bookId: cur, ...(theme === 'essay' ? { accent: bookAccent } : {}),
+    ...(inkOn ? { inks: inkOn.inks, ...(inkOn.inks === 2 ? { spot: inkOn.spot?.hex.toLowerCase() } : {}) } : {}) });
   const curKey = keyOf(pins);
   const stale = !!rendered && rendered.key !== curKey;
   // 표지 펼침면 계산: 이 미리보기 조건으로 만든 인쇄용 출력의 총 쪽수가 있을 때만
@@ -159,7 +183,7 @@ export function LayoutScreen() {
     if (!rendered?.totalPrint || stale || !z || !curBook) return null;
     const pod = { ...POD_DEFAULTS, ...(curBook.pod || {}) }, paper = Number(pod.paper_mm) || 0;
     const s = spineMm(rendered.totalPrint, paper), g = coverGeometry({ w: z.w, h: z.h }, s, Number(pod.bleed_mm) || 0);
-    return { g, mono: pod.color === 'mono', text: `총 ${rendered.totalPrint}쪽 × 종이 ${paper}mm ÷ 2 = 책등 ${s}mm, 표지 ${g.widthMm}×${g.heightMm}mm` };
+    return { g, mono: !!inkOn, text: `총 ${rendered.totalPrint}쪽 × 종이 ${paper}mm ÷ 2 = 책등 ${s}mm, 표지 ${g.widthMm}×${g.heightMm}mm` };
   })();
 
   // ---------- 펼침면 미리보기 ----------
@@ -173,7 +197,7 @@ export function LayoutScreen() {
     const z = on ? Math.min(1, (fr.clientWidth - 30) / W) : 1;
     const bad = (ts || []).map(x => `.pagedjs_page[data-page-number="${x.page}"]`).join(',');
     s.textContent = on
-      ? `html,body{background:#5b6270!important}body{zoom:${z.toFixed(3)}}.pagedjs_pages{display:grid!important;grid-template-columns:repeat(2,max-content);justify-content:center;row-gap:12mm;padding:10mm 0}.pagedjs_page{margin:0!important;background:#fff;position:relative;box-shadow:0 2px 8px rgba(0,0,0,.35)}.pagedjs_first_page{grid-column:2}.pagedjs_right_page::after{content:'';position:absolute;right:0;bottom:0;width:3mm;height:22mm;background:#ff8a65}.pagedjs_page::before{content:attr(data-page-number);position:absolute;top:-6mm;left:0;right:0;text-align:center;color:#e3e6ec;font:9pt sans-serif}${bad ? bad + '{outline:3px solid #e53935;outline-offset:-3px}' : ''}`
+      ? `html,body{background:#5b6270!important}body{zoom:${z.toFixed(3)}}.pagedjs_pages{display:grid!important;grid-template-columns:repeat(2,max-content);justify-content:center;row-gap:12mm;padding:10mm 0}.pagedjs_page{margin:0!important;background:#fff;position:relative;box-shadow:0 2px 8px rgba(0,0,0,.35)!important}.pagedjs_first_page{grid-column:2}.pagedjs_right_page::after{content:'';position:absolute;right:0;bottom:0;width:3mm;height:22mm;background:#ff8a65}.pagedjs_page::before{content:attr(data-page-number);position:absolute;top:-6mm;left:0;right:0;text-align:center;color:#e3e6ec;font:9pt sans-serif}${bad ? bad + '{outline:3px solid #e53935;outline-offset:-3px}' : ''}`
       : (bad ? bad + '{outline:3px solid #e53935;outline-offset:-3px}' : '');
   }, []);
   useEffect(() => { applySpread(turns, spread); }, [turns, spread, applySpread]);
@@ -201,8 +225,23 @@ export function LayoutScreen() {
   function recordBody(html: string, key: string, pages: number, d: Document | null | undefined) {
     setRendered({ key, pages, headings: d ? collectHeadings(d) : [], bodyHtml: html });
   }
+  // 본문을 다시 그리기 직전: 진행 중인 그림 검사를 무효화(결과는 버림, 칸은 비움). 출력(e-book·표지·인쇄용)은 key가 같고
+  // 그림 로드가 최상위 document에서 되므로(inkdom) 무효화하지 않음
+  function dropRisks() { riskRef.current = null; setRisks(null); }
+  // 본문을 그린 뒤(쪽 나누기 끝) 도수 1·2도면 색을 바꾸고 색 구분 의심 그림 검사를 시작. 4도·미지정은 아무것도 안 함
+  function inkBody(key: string) {
+    const d = frRef.current?.contentDocument;
+    if (!inkOn || !d) { riskRef.current = null; setRisks(null); return; }
+    applyInk(d, inkOn);
+    const promise = figureRisks(d).catch(() => [] as FigureRisk[]);
+    const job = { key, promise };
+    riskRef.current = job; setRisks({ key, list: null });
+    promise.then(list => { if (riskRef.current === job) setRisks({ key, list }); });
+  }
   async function renderBody(html: string, key: string) {
+    dropRisks();
     const m = await LayoutEngine.render(html, frRef.current);
+    inkBody(key);
     recordBody(html, key, m.pages, frRef.current?.contentDocument);
     return m;
   }
@@ -256,6 +295,7 @@ export function LayoutScreen() {
     if (running) return; setRunning(true); const key = keyOf(pins);
     const nfig = pkg.chapters.reduce((s: number, c: any) => s + c.blocks.filter((b: any) => b.fig).length, 0), t0 = Date.now(); const done = new Set<string>();
     try {
+      dropRisks();
       const r = await LayoutEngine.optimize(essayPkg(pkg, theme, bookAccent), opts(), frRef.current, (p: any) => {
         done.add(p.figure); setBar(Math.min(100, Math.round(done.size / nfig * 100)));
         setRmsg(`그림 ${p.figure} 배치 시험 중 · 쪽 나누기 ${p.trials}회 · ${Math.round((Date.now() - t0) / 1000)}초`);
@@ -266,7 +306,7 @@ export function LayoutScreen() {
       sum['넘김 문제'] = r.turns.filter((x: Turn) => x.turn).length; sum['펼침면 안 끊김'] = r.turns.filter((x: Turn) => !x.turn).length; if (r.track?.length) sum['줄 조정 문단'] = r.track.length;
       setRmsg(`완료: ${r.pages}쪽 · 쪽 나누기 ${r.trials}회 · ${secs}초. 실제 그림으로 미리보기를 만드는 중…`);
       const html = decorate(LayoutEngine.buildHtml(pkg, opts(), r.state), { theme, accent: bookAccent });
-      const mr = await LayoutEngine.render(html, frRef.current); recordBody(html, key, mr.pages, frRef.current?.contentDocument);   // 측정은 빈 그림으로 했으니 실제 그림으로 다시 그림
+      const mr = await LayoutEngine.render(html, frRef.current); inkBody(key); recordBody(html, key, mr.pages, frRef.current?.contentDocument);   // 측정은 빈 그림으로 했으니 실제 그림으로 다시 그림(도수는 이 최종 그림에만)
       showTurns(LayoutEngine.turnReport(mr));
       setRmsg(`완료: ${r.pages}쪽 · 쪽 나누기 ${r.trials}회 · ${secs}초. 미리보기에 최종 배치가 나와 있습니다.`);
       await sb.from('layout_runs').insert({ book_id: cur, package_version: pkgRow.version, settings: { template: tpl, size, theme }, pages: r.pages, trials: r.trials, seconds: secs, summary: sum, figures: r.final.map((f: Final) => ({ ...f, ...(r.report.find((x: any) => x.figure === f.figure) || {}) })), state: { ...r.state, turns: r.turns }, engine: 'layoutengine ' + LayoutEngine.version + ' / pagedjs 0.4.3', run_by: uid });
@@ -298,8 +338,9 @@ export function LayoutScreen() {
   }
 
   // ---------- 출력: 마지막 본문 미리보기(rendered)에 앞부분을 붙여 그림 → 인쇄 창 ----------
-  // 출력 문서를 그리고, 쪽 나누기 뒤에만 먹는 규칙(쪽 번호·빈 쪽 머리 칸)을 #__outpost로 넣음
-  async function renderOutput(html: string, fr: HTMLIFrameElement) {
+  // 출력 문서를 그리고, 쪽 나누기 뒤에만 먹는 규칙(쪽 번호·빈 쪽 머리 칸)을 #__outpost로 넣음.
+  // inkMode(인쇄용 POD 본문의 1·2도만, e-book은 null)가 있으면 그 뒤 색을 바꾸고 도수 밖 색 목록을 돌려줌
+  async function renderOutput(html: string, fr: HTMLIFrameElement, inkMode: Ink | null) {
     const m = await LayoutEngine.render(html, fr);
     const d = fr.contentDocument;
     if (d?.head) {
@@ -307,7 +348,15 @@ export function LayoutScreen() {
       if (!s) { s = d.createElement('style'); s.id = '__outpost'; d.head.appendChild(s); }
       s.textContent = OUTPUT_POST_CSS;
     }
-    return m;
+    const inkRes: InkResult | null = inkMode && d ? applyInk(d, inkMode) : null;
+    return { m, inkRes };
+  }
+  // 인쇄용 출력 메시지의 도수 검사 문장
+  function inkReport(r: InkResult, list: FigureRisk[] | null) {
+    const n = r.residual.length;
+    const head = n ? `도수 밖 색 ${n >= 50 ? '50곳 이상' : n + '곳'}(${r.residual.slice(0, 5).map(x => `${x.what} ${x.value.length > 40 ? x.value.slice(0, 40) + '…' : x.value}`).join(', ')}${n > 5 ? ' 등' : ''})` : '도수 검사: 이상 없음';
+    const sus = (list || []).filter(x => x.status === 'suspect').length, unr = (list || []).filter(x => x.status === 'unreadable').length;
+    return ` ${head}.` + (list ? ` 색 구분 의심 그림 ${sus}개` + (unr ? `, 확인 못 한 그림 ${unr}개` : '') + '.' : '');
   }
   // 앞표지 그림(책 정보에서 올린 것): 출력할 때만 서명 주소를 받음
   async function frontImageUrl(): Promise<string> {
@@ -337,15 +386,22 @@ export function LayoutScreen() {
           (spineText ? '' : ` ${SPINE_NOTE}.`) + (ci.mono ? ` ${MONO_NOTE}.` : '') +
           ` 바코드는 넣지 않았습니다(인쇄소·ISBN 기관 바코드 사용). 인쇄 창에서 'PDF로 저장'을 고르세요(용지 크기는 표지 크기 그대로). ${OUT_BACK}`);
       } else if (outMode === 'ebook') {
-        const m = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'ebook', padBlank: 0, ebookCover: ebookCoverHtml(await coverInfo()) }), fr);
+        const { m } = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'ebook', padBlank: 0, ebookCover: ebookCoverHtml(await coverInfo()) }), fr, null);
         setOmsg(`PDF e-book: 표지·앞부분 ${countFrontPages(fr.contentDocument!)}쪽 + 본문 ${rendered.pages}쪽 = 총 ${m.pages}쪽 (재단선 없음). 인쇄 창에서 'PDF로 저장'을 고르세요. ${OUT_BACK}`);
       } else {
-        let m = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'print', padBlank: 0 }), fr);
-        const unit = Number(pod.pad_unit) || 2, k = padPages(m.pages, unit);
-        if (k) m = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'print', padBlank: k }), fr);
+        // 미리보기의 그림 검사가 아직 돌고 있으면 끝날 때까지 기다림(출력이 iframe 문서를 바꾸기 전에)
+        const rk = inkOn && riskRef.current?.key === rendered.key ? riskRef.current : null;
+        if (rk) setOmsg('그림 색 검사를 마치는 중…');
+        let riskList = rk ? await rk.promise : null;
+        if (rk) setOmsg('출력 문서를 그리는 중…');
+        let r = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'print', padBlank: 0 }), fr, inkOn);
+        const unit = Number(pod.pad_unit) || 2, k = padPages(r.m.pages, unit);
+        if (k) r = await renderOutput(buildOutputHtml(rendered.bodyHtml, { ...o, mode: 'print', padBlank: k }), fr, inkOn);
+        const m = r.m;
         const s = printSummary({ total: m.pages, front: countFrontPages(fr.contentDocument!), pad: k, bodyPreview: rendered.pages, unit });
-        setRendered(r => r && { ...r, totalPrint: s.total });
-        setOmsg(`인쇄용(POD): ${s.text}` + (s.ok ? '' : ` — 본문 쪽수가 미리보기(${rendered.pages}쪽)와 다릅니다. 확인해 주세요.`) + ` 인쇄 창에서 'PDF로 저장'을 고르세요(재단 여백 ${o.bleedMm}mm·재단선 포함). ${OUT_BACK}`);
+        if (r.inkRes && !riskList) riskList = await figureRisks(fr.contentDocument!).catch(() => null);
+        setRendered(rr => rr && { ...rr, totalPrint: s.total });
+        setOmsg(`인쇄용(POD): ${s.text}` + (s.ok ? '' : ` — 본문 쪽수가 미리보기(${rendered.pages}쪽)와 다릅니다. 확인해 주세요.`) + (r.inkRes ? inkReport(r.inkRes, riskList) : '') + ` 인쇄 창에서 'PDF로 저장'을 고르세요(재단 여백 ${o.bleedMm}mm·재단선 포함). ${OUT_BACK}`);
       }
       print();
     } catch (e: any) { setOmsg('출력하지 못했습니다: ' + e.message); }
@@ -497,6 +553,17 @@ export function LayoutScreen() {
             </select>
             <label htmlFor="theme">디자인</label>
             <select id="theme" value={theme} onChange={e => setTheme(e.target.value)}><option value="medical">메디컬</option><option value="classic">클래식</option><option value="modern">모던</option><option value="health">헬스</option><option value="essay">에세이</option></select>
+            <label htmlFor="inks">도수</label>
+            <span className="row" style={{ gap: 8 }}>
+              <select id="inks" value={inkSel} onChange={e => setInkPick({ book: cur, v: e.target.value })}>
+                {!bookInk && <option value="">원래 색(도수 미지정)</option>}
+                <option value="1">1도</option>
+                <option value="2" disabled={!has2}>{has2 ? `2도 (별색 ${spotInk?.spot?.name || spotInk?.spot?.hex})` : '2도 (책 정보에 별색 없음)'}</option>
+                <option value="4">4도</option>
+              </select>
+              {inkSel !== bookInkSel && <span className="pill warn">{INK_DIFF_NOTE}</span>}
+              <span className="note">미리보기·출력에만 씀. 저장은 책 정보에서</span>
+            </span>
             <label>그림 규칙</label><span className="note">같은 쪽 우선 → 같은 펼침면. 자리 ±4블록, 크기는 조금만 줄임(학습서 95·78mm, 일반 92·84mm), 절 제목은 넘지 않음</span>
             <label>넘김 자리</label><span className="note"><b>쪽 넘김(오른쪽 쪽 끝)을 그림 같은 쪽보다 앞세움</b>: 쪽 아래 소제목, 갈라진 상자·표·목록, 한 줄만 남은 문단, 끊긴 문장을 줄이도록 그림 자리·크기를 고름. 그림은 같은 펼침면까지만 양보</span>
           </div>
@@ -523,7 +590,31 @@ export function LayoutScreen() {
               {coverCalc.mono && <><br />{MONO_NOTE}</>}
             </div>
           )}
-          {outMode !== 'cover' && curBook && (curBook.pod?.color ?? POD_DEFAULTS.color) === 'mono' && <div className="note">{MONO_BODY_NOTE}</div>}
+          {outMode !== 'cover' && inkOn && (
+            <div className="note">
+              {inkOn.inks === 2 ? INK2_NOTE + (inkOn.spot?.name || inkOn.spot?.hex) : INK1_NOTE}
+              {inkOn.downgraded && <> · {INK_DOWN_NOTE}</>}
+              {outMode === 'ebook' && <> · PDF e-book은 원래 색으로 나옵니다</>}
+            </div>
+          )}
+          {inkOn && risks && risks.key === curKey && (
+            <div className="note" aria-live="polite">
+              <b>색 구분 의심 그림</b>
+              {!risks.list ? ' — 그림 색을 검사하는 중…'
+                : !risks.list.some(x => x.status !== 'ok') ? ' — 없습니다.'
+                : <>
+                  {' '}— 흑백으로 바꾸면 구분이 사라질 수 있음. 흑백 수정본을 확인하세요.
+                  <ul style={{ margin: '4px 0', paddingLeft: 18 }}>
+                    {risks.list.filter(x => x.status !== 'ok').map(x => (
+                      <li key={x.no} style={{ opacity: riskOk[x.no] ? 0.45 : 1 }}>
+                        <label><input type="checkbox" checked={!!riskOk[x.no]} onChange={e => setRiskOk(p => ({ ...p, [x.no]: e.target.checked }))} /> 확인함</label>
+                        {' '}그림 {x.no} <span className={'pill ' + (x.status === 'suspect' ? 'warn' : '')}>{x.status === 'suspect' ? '의심' : '확인 못 함'}</span> {x.caption}
+                      </li>
+                    ))}
+                  </ul>
+                </>}
+            </div>
+          )}
           {stale && <div className="msg bad">설정이 바뀌었습니다. 미리보기를 다시 그려 주세요</div>}
           {omsg && <div className="note" aria-live="polite">{omsg}</div>}
           <div className={css.prog} aria-hidden="true"><i style={{ width: bar + '%' }} /></div>

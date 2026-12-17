@@ -84,3 +84,10 @@ test('layoutKey: accent only changes key when given', () => {
   assert.equal(layoutKey(b), layoutKey({ ...b, accent: undefined }));
   assert.notEqual(layoutKey(b), layoutKey({ ...b, accent: '#111' }));
 });
+test('layoutKey: 도수가 다르면 키가 다르고, 미지정·4도는 예전 키 그대로', () => {
+  const base = { tpl: 'a', size: 's', theme: 'essay', pins: {}, pkgVersion: 1, bookId: 'x' };
+  assert.equal(layoutKey({ ...base, inks: undefined }), layoutKey(base));
+  assert.equal(layoutKey({ ...base, inks: 4 }), layoutKey(base));
+  assert.notEqual(layoutKey({ ...base, inks: 1 }), layoutKey(base));
+  assert.notEqual(layoutKey({ ...base, inks: 2, spot: '#0f5c6e' }), layoutKey({ ...base, inks: 2, spot: '#123456' }));
+});

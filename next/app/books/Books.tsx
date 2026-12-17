@@ -5,6 +5,7 @@ import { sb } from '@/lib/supabase';
 import { useAuth } from '@/components/AuthProvider';
 import { BOOK_KINDS, defaultsFor, POD_DEFAULTS } from '@/lib/profiles';
 import { DEFAULT_ACCENT } from '@/lib/cover';
+import { inkOf, isBrightSpot } from '@/lib/ink';
 import { isbnValid, normalizeIsbn } from '@/lib/pod';
 import { SubjectFields, type Field } from './SubjectFields';
 
@@ -13,9 +14,10 @@ type Book = {
   book_kind: string | null; subject_field: string | null; language: string | null; author_line: string | null; isbn: string | null;
   pod: Record<string, unknown> | null; cover: Record<string, string> | null; colophon: Record<string, string> | null;
 };
+const DEFAULT_SPOT = '#0f5c6e';
 type Form = {
   title: string; work_type: string; book_kind: string; subject_field: string; language: string; author_line: string; isbn: string;
-  paper_mm: string; bleed_mm: string; color: string; pad_unit: string;
+  paper_mm: string; bleed_mm: string; inks: '' | '1' | '2' | '4'; spot_hex: string; spot_name: string; pad_unit: string;
   subtitle: string; back_text: string; accent: string; front_image_path: string;
   col: Record<string, string>;
 };
@@ -29,19 +31,21 @@ const TEMPLATE_NAME: Record<string, string> = { print: '인쇄용(POD)', ebook: 
 const SIZE_NAME: Record<string, string> = { b5: '4×6배판', shin: '신국판', a4: 'A4', crown: '크라운판' };
 const THEME_NAME: Record<string, string> = { medical: '메디컬', classic: '클래식', modern: '모던', health: '건강', essay: '에세이' };
 
+const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 const EMPTY: Form = {
   title: '', work_type: '번역서', book_kind: '', subject_field: '', language: 'ko', author_line: '', isbn: '',
-  paper_mm: String(POD_DEFAULTS.paper_mm), bleed_mm: String(POD_DEFAULTS.bleed_mm), color: POD_DEFAULTS.color, pad_unit: String(POD_DEFAULTS.pad_unit),
+  paper_mm: String(POD_DEFAULTS.paper_mm), bleed_mm: String(POD_DEFAULTS.bleed_mm), inks: '', spot_hex: '', spot_name: '', pad_unit: String(POD_DEFAULTS.pad_unit),
   subtitle: '', back_text: '', accent: '', front_image_path: '', col: {},
 };
 
 function toForm(b: Book): Form {
   const pod = { ...POD_DEFAULTS, ...(b.pod ?? {}) };
+  const ink = inkOf(b.pod);
   const c = b.cover ?? {};
   return {
     title: b.title, work_type: b.work_type ?? '번역서', book_kind: b.book_kind ?? '', subject_field: b.subject_field ?? '',
     language: b.language ?? 'ko', author_line: b.author_line ?? '', isbn: b.isbn ?? '',
-    paper_mm: String(pod.paper_mm), bleed_mm: String(pod.bleed_mm), color: String(pod.color), pad_unit: String(pod.pad_unit),
+    paper_mm: String(pod.paper_mm), bleed_mm: String(pod.bleed_mm), inks: ink ? (String(ink.inks) as '1' | '2' | '4') : '', spot_hex: ink?.spot?.hex ?? '', spot_name: ink?.spot?.name ?? '', pad_unit: String(pod.pad_unit),
     subtitle: c.subtitle ?? '', back_text: c.back_text ?? '', accent: c.accent ?? '', front_image_path: c.front_image_path ?? '',
     col: { ...(b.colophon ?? {}) },
   };
@@ -104,12 +108,19 @@ export function Books() {
     const title = form.title.trim();
     if (!title) { setMsg({ t: '제목을 입력하세요.', bad: true }); return; }
     if (form.isbn.trim() && !isbnValid(form.isbn)) { setMsg({ t: 'ISBN이 올바르지 않습니다. 13자리와 체크 숫자를 확인하세요(하이픈·공백은 괜찮습니다).', bad: true }); return; }
+    if (form.inks === '2' && !HEX_RE.test(form.spot_hex.trim())) { setMsg({ t: '2도는 별색을 정해야 합니다.', bad: true }); return; }
     const num = (s: string, d: number) => { const n = Number(s); return s.trim() !== '' && Number.isFinite(n) ? n : d; };
     const pod = {
       ...POD_DEFAULTS, ...(cur?.pod ?? {}),
       paper_mm: num(form.paper_mm, POD_DEFAULTS.paper_mm), bleed_mm: num(form.bleed_mm, POD_DEFAULTS.bleed_mm),
-      color: form.color === 'color' ? 'color' : 'mono', pad_unit: num(form.pad_unit, POD_DEFAULTS.pad_unit),
-    };
+      pad_unit: num(form.pad_unit, POD_DEFAULTS.pad_unit),
+    } as Record<string, unknown>;
+    delete pod.color;
+    if (form.inks === '') { delete pod.inks; delete pod.spot; }
+    else {
+      pod.inks = Number(form.inks);
+      if (form.inks === '2') pod.spot = { hex: form.spot_hex.trim(), name: form.spot_name.trim() }; else delete pod.spot;
+    }
     const cover = {
       ...(cur?.cover ?? {}), subtitle: form.subtitle.trim(), back_text: form.back_text.trim(), accent: form.accent.trim(), front_image_path: form.front_image_path,
     };
@@ -132,7 +143,7 @@ export function Books() {
     setSel(id);
     const saved = { ...form, isbn: row.isbn ?? '' };
     setForm(saved); setBase(JSON.stringify(saved));
-    setMsg({ t: '저장했습니다.' });
+    setMsg({ t: form.inks === '2' && isBrightSpot(form.spot_hex.trim()) ? '저장했습니다. 밝은 별색 — 글자색으로 쓰이면 읽기 어려울 수 있습니다.' : '저장했습니다.' });
   }
 
   async function uploadFront(e: React.ChangeEvent<HTMLInputElement>) {
@@ -202,8 +213,18 @@ export function Books() {
                 <div className="row">
                   <label htmlFor="p-paper">종이 두께(mm)</label><input id="p-paper" type="number" step="0.01" min="0" style={{ width: 90 }} value={form.paper_mm} onChange={set('paper_mm')} />
                   <label htmlFor="p-bleed">재단 여백(mm)</label><input id="p-bleed" type="number" step="0.5" min="0" style={{ width: 90 }} value={form.bleed_mm} onChange={set('bleed_mm')} />
-                  <label htmlFor="p-color">색</label>
-                  <select id="p-color" value={form.color} onChange={set('color')}><option value="mono">흑백</option><option value="color">컬러</option></select>
+                  <label htmlFor="p-inks">도수</label>
+                  <select id="p-inks" value={form.inks} onChange={e => { const v = e.target.value as Form['inks']; setForm(f => ({ ...f, inks: v, spot_hex: v === '2' && !f.spot_hex ? DEFAULT_SPOT : f.spot_hex })); }}>
+                    <option value="">도수 미지정 — 지금은 원래 색</option><option value="1">1도(먹)</option><option value="2">2도(먹+별색)</option><option value="4">4도(컬러)</option>
+                  </select>
+                  {form.inks === '2' && <>
+                    <label htmlFor="p-spot">별색</label>
+                    <input id="p-spot" type="color" value={HEX_RE.test(form.spot_hex) && form.spot_hex.length === 7 ? form.spot_hex : DEFAULT_SPOT} onChange={e => setForm(f => ({ ...f, spot_hex: e.target.value }))} />
+                    <label htmlFor="p-spotn">별색 이름</label>
+                    <input id="p-spotn" style={{ width: 160 }} value={form.spot_name} onChange={set('spot_name')} placeholder="예: PANTONE 3155 C" />
+                    {!form.spot_hex && <span className="note">색을 눌러 정하세요(정하지 않으면 저장할 수 없습니다).</span>}
+                    {isBrightSpot(form.spot_hex) && <span className="note">밝은 별색 — 글자에 쓰면 읽기 어려움</span>}
+                  </>}
                   <label htmlFor="p-unit">쪽 단위</label>
                   <select id="p-unit" value={form.pad_unit} onChange={set('pad_unit')}><option value="2">2</option><option value="4">4</option><option value="16">16</option></select>
                 </div>
