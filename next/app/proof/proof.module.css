@@ -30,3 +30,7 @@
 .zoom{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.85);overflow:auto;cursor:zoom-out}
 .zoom img{display:block;max-width:none;margin:0 auto}
 @media (max-width:767px){.arrow{width:32px}.go{margin-left:0}}
+.list tr[aria-current="true"] td{background:var(--accent-soft)}
+.label{width:100%;min-width:12em}
+.stuck{display:grid;gap:6px;border:1px dashed var(--warn);border-radius:8px;padding:10px 12px;background:var(--warn-soft)}
+.made{display:grid;gap:6px;border:1px solid var(--accent);border-radius:8px;padding:10px 12px}
