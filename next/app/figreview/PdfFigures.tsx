@@ -166,8 +166,8 @@ export function PdfFigures({ book, uid, isAdmin, onDone }: { book: string; uid: 
           else if (gone.length) {
             // 저장소 파일 먼저, 그다음 행(행이 남으면 눈에 보이지만, 파일만 남으면 보이지 않는 찌꺼기가 됨)
             const s1 = await sb.storage.from('figure-images').remove(gone.map(x => x.storage_path));
-            const okPaths = new Set((s1.data || []).map(o => o.name));
-            const goneOk = s1.error ? [] : gone.filter(x => okPaths.has(x.storage_path));
+            // 관리자만 여기 옴(지우기 권한 있음). 오류가 없으면 이미 없던 파일도 지운 것으로 보고 행을 정리한다.
+            const goneOk = s1.error ? [] : gone;
             failStale += gone.length - goneOk.length;
             if (goneOk.length) {
               const d = await sb.from('figure_images').delete().in('id', goneOk.map(x => x.id)).select('id');
@@ -177,7 +177,7 @@ export function PdfFigures({ book, uid, isAdmin, onDone }: { book: string; uid: 
           }
         }
       }
-      setMsg({ t: `끝: 등록 ${added} · 갱신 ${updated} · 올린 파일 ${files} · 지운 옛 파일 ${removed}` + (skippedStale ? ` · 오래된 PDF 파일 ${skippedStale}개는 관리자만 지울 수 있어 남겨 두었습니다.` : '') + (failStale ? ` · 오래된 파일 ${failStale}개를 지우지 못했습니다.` : '') + (fails.length ? ` · 실패 ${fails.length}: ${fails.join(', ')}` : ''), bad: fails.length > 0 });
+      setMsg({ t: `끝: 등록 ${added} · 갱신 ${updated} · 올린 파일 ${files} · 지운 옛 파일 ${removed}` + (skippedStale ? ` · 오래된 PDF 파일 ${skippedStale}개는 관리자만 지울 수 있어 남겨 두었습니다.` : '') + (failStale ? ` · 오래된 파일 ${failStale}개를 지우지 못했습니다.` : '') + (fails.length ? ` · 실패 ${fails.length}: ${fails.join(', ')}` : ''), bad: fails.length > 0 || failStale > 0 });
       setExisting(await loadExisting());
       await onDone();
     } catch (e) {
