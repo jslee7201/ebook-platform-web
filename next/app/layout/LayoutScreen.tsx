@@ -14,6 +14,7 @@ import { decorate, essayPkg, buildOutputHtml, layoutKey, printSummary, OUTPUT_PO
 import { collectHeadings, countFrontPages, type BookInfo, type Heading } from '@/lib/frontmatter';
 import { padPages, spineMm, coverGeometry } from '@/lib/pod';
 import { buildCoverHtml, ebookCoverHtml, type CoverInfo } from '@/lib/cover';
+import { toChapters, type SrcMs } from '@/lib/pdfchapters';
 import css from './layout.module.css';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -458,13 +459,12 @@ export function LayoutScreen() {
     try {
       const { data: tplPkg } = await sb.from('layout_packages').select('package').limit(1).maybeSingle();
       if (!tplPkg) throw new Error('기본 디자인을 가져올 패키지가 없습니다');
-      const chapters = [];
-      for (const [i, m] of pick.entries()) {
+      const src: SrcMs[] = [];
+      for (const m of pick) {
         const { data: bl } = await sb.from('structured_blocks').select('seq,type,text,meta').eq('manuscript_id', m.id).order('seq');
-        const no = +(m.filename.match(/(\d+)/) || [0, i + 1])[1] || i + 1;
-        const author = (m.filename.match(/\(([^)]+)\)/) || [])[1] || '';
-        chapters.push({ id: 'S' + no, no, author, label: m.filename, blocks: bl || [] });
+        src.push({ filename: m.filename, blocks: bl || [] });
       }
+      const chapters = toChapters(src);
       const [{ data: fg }, { data: vids }] = await Promise.all([
         sb.from('figures').select('no,caption,source_files,box_text').eq('book_id', cur),
         sb.from('videos').select('code,section,label,title,description,duration_sec').eq('book_id', cur),
@@ -476,7 +476,8 @@ export function LayoutScreen() {
       const { error } = await sb.from('layout_packages').upsert({ book_id: cur, package: p, version: (pkgRow?.version || 0) + 1, uploaded_by: uid, uploaded_at: new Date().toISOString() });
       if (error) throw error;
       await loadAll(cur);
-      setPbmsg(`만들었습니다: 장 ${p.chapters.length}개 · 블록 ${nBlocks}개 · 이미지 그림 ${nFig}개 · 그림 파일 ${p.figure_files.length}개. 그림 파일이 모자라면 '그림 원본 검수'에서 원본을 올리세요.`);
+      const nPart = chapters.filter(c => c.kind === 'part').length;
+      setPbmsg(`만들었습니다: 장 ${p.chapters.length}개(부 ${nPart}개) · 블록 ${nBlocks}개 · 이미지 그림 ${nFig}개 · 그림 파일 ${p.figure_files.length}개. 그림 파일이 모자라면 '그림 원본 검수'에서 원본을 올리세요.`);
     } catch (e: any) { setPbmsg('만들지 못했습니다: ' + (e.message || e)); }
   }
 

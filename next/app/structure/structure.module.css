@@ -4,3 +4,4 @@
 .t{overflow-wrap:anywhere}
 .t small{color:var(--muted);display:block}
 .lv-h1{padding-left:0}.lv-h2{padding-left:1.2em}.lv-h3{padding-left:2.4em}.lv-h4{padding-left:3.6em}
+.pv-part{padding-left:0}.pv-h1{padding-left:1.2em}.pv-h2{padding-left:2.4em}.pv-h3{padding-left:3.6em}
