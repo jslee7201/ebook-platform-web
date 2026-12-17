@@ -10,7 +10,7 @@ create table if not exists public.proofs (
   label text not null,
   kind text not null check (kind in ('인쇄용','e-book','기타')),
   status text not null default '만드는 중' check (status in ('만드는 중','완료')),
-  pages int,
+  pages int check (pages is null or pages > 0),
   page_w int,
   page_h int,
   bytes bigint,
@@ -31,21 +31,62 @@ create table if not exists public.proof_links (
 );
 
 -- 판 번호는 DB가 매긴다(클라이언트가 넣은 version은 무시). 같은 책의 동시 삽입은 잠금으로 줄 세운다.
-create or replace function public.proofs_set_version() returns trigger
+-- 만든 사람은 항상 지금 로그인한 사람. 고친 뒤에도 책·판 번호·만든 사람·만든 때는 바뀌지 않고,
+-- 완료된 확인본은 '만드는 중'으로 되돌릴 수 없다(관리자도 예외 없음).
+create or replace function public.proofs_guard() returns trigger
 language plpgsql
 set search_path = public
 as $$
 begin
-  perform pg_advisory_xact_lock(hashtext(new.book_id::text));
-  select coalesce(max(version), 0) + 1 into new.version
-    from public.proofs where book_id = new.book_id;
+  if tg_op = 'INSERT' then
+    perform pg_advisory_xact_lock(hashtext(new.book_id::text));
+    select coalesce(max(version), 0) + 1 into new.version
+      from public.proofs where book_id = new.book_id;
+    new.created_by := auth.uid();
+  else
+    new.book_id := old.book_id;
+    new.version := old.version;
+    new.created_by := old.created_by;
+    new.created_at := old.created_at;
+    if old.status = '완료' and new.status = '만드는 중' then
+      raise exception '완료된 확인본은 만드는 중으로 되돌릴 수 없습니다.';
+    end if;
+  end if;
   return new;
 end;
 $$;
 
 drop trigger if exists proofs_set_version on public.proofs;
-create trigger proofs_set_version before insert on public.proofs
-  for each row execute function public.proofs_set_version();
+drop trigger if exists proofs_guard on public.proofs;
+create trigger proofs_guard before insert or update on public.proofs
+  for each row execute function public.proofs_guard();
+drop function if exists public.proofs_set_version();
+
+-- 링크: proof_id·token_hash·만든 사람·만든 때·기한은 고정. 거둠은 되돌릴 수 없고 메모만 바꿀 수 있다.
+create or replace function public.proof_links_guard() returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT' then
+    new.created_by := auth.uid();
+  else
+    new.proof_id := old.proof_id;
+    new.token_hash := old.token_hash;
+    new.created_by := old.created_by;
+    new.created_at := old.created_at;
+    new.expires_at := old.expires_at;
+    if old.revoked_at is not null then
+      new.revoked_at := old.revoked_at;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists proof_links_guard on public.proof_links;
+create trigger proof_links_guard before insert or update on public.proof_links
+  for each row execute function public.proof_links_guard();
 
 alter table public.proofs enable row level security;
 alter table public.proof_links enable row level security;

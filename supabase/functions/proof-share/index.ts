@@ -29,6 +29,12 @@ async function sha256Hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// DB 오류는 로그(토큰 없이)만 남기고 500으로 답한다.
+function fail(where: string, e: { message?: string }): Response {
+  console.error('proof-share', where, e?.message);
+  return json({ error: '사진을 불러오지 못했습니다.' }, 500);
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: '잘못된 요청입니다.' }, 400);
@@ -49,23 +55,26 @@ Deno.serve(async (req: Request) => {
 
   const hash = await sha256Hex(token);
   const nowIso = new Date().toISOString();
-  const { data: link } = await sb
+  const { data: link, error: linkErr } = await sb
     .from('proof_links')
     .select('proof_id, expires_at')
     .eq('token_hash', hash)
     .is('revoked_at', null)
     .gt('expires_at', nowIso)
     .maybeSingle();
+  if (linkErr) return fail('proof_links', linkErr);
   if (!link) return json(GONE, 410);
 
-  const { data: proof } = await sb
+  const { data: proof, error: proofErr } = await sb
     .from('proofs')
     .select('id, book_id, version, label, pages, status')
     .eq('id', link.proof_id)
     .maybeSingle();
+  if (proofErr) return fail('proofs', proofErr);
   if (!proof || proof.status !== '완료' || !proof.pages || proof.pages < 1) return json(GONE, 410);
 
-  const { data: book } = await sb.from('books').select('title').eq('id', proof.book_id).maybeSingle();
+  const { data: book, error: bookErr } = await sb.from('books').select('title').eq('id', proof.book_id).maybeSingle();
+  if (bookErr) return fail('books', bookErr);
   if (!book) return json(GONE, 410);
 
   const paths: string[] = [];
