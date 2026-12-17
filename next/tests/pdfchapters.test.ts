@@ -147,8 +147,18 @@ test('장 나눈 장: 줄표 번호·영어 라벨·그림 없음은 figcap-miss
   assert.deepEqual(pk.unplaced_figures, ['9-9']);
   const en = buildF(splitCh([B(1, 'label', '[그림 연구 이야기 2-1] y')]),
     [{ no: '연구 이야기 2-1', caption: 'y', source_files: ['b.jpg'] }], 'en');
-  assert.match(en.chapters[0].blocks[0].html, /id="fig-연구_이야기_2-1"/);
+  assert.match(en.chapters[0].blocks[0].html, /<figure id="fig-연구 이야기 2-1"/);
   assert.match(en.chapters[0].blocks[0].html, /<b>Figure 연구 이야기 2-1<\/b>/);
+});
+
+test('장 나눈 장: 놓인 그림 id는 fig-원래번호(엔진 id.slice(4)와 맞음), 설명 없는 문단은 sanitized id', () => {
+  const pk = buildF(splitCh([B(1, 'para', '[그림 연구 이야기 2-1] y'), B(2, 'para', '[그림 연구 이야기 3-1] z')]),
+    [{ no: '연구 이야기 2-1', caption: 'y', source_files: ['b.jpg'] }]);
+  const bl = pk.chapters[0].blocks.map((b: { html: string }) => b.html);
+  const m = bl[0].match(/<figure id="([^"]+)"/);
+  assert.equal(m[1], 'fig-연구 이야기 2-1');
+  assert.equal(m[1].slice(4), '연구 이야기 2-1');
+  assert.match(bl[1], /<p class="figcap-missing" id="fig-연구_이야기_3-1">/);
 });
 
 test('옛 장(나누지 않음): S1-F1 그림은 지금처럼 인용 자리에, unplaced 비어 있음', () => {

@@ -87,6 +87,7 @@ export async function extractImages(pdf: any, onProgress: (page: number, total: 
     try {
       const vp = page.getViewport({ scale: 1 });
       const { fnArray, argsArray } = await page.getOperatorList();
+      const pageSeen = new Map<string, Extracted>();
       let ctm: M = ID; const stack: M[] = []; let inline = 0;
       for (let i = 0; i < fnArray.length; i++) {
         const fn = fnArray[i], args = argsArray[i];
@@ -101,8 +102,12 @@ export async function extractImages(pdf: any, onProgress: (page: number, total: 
           const box = boxOf(ctm, vp);
           const pxW = isInline ? args[0]?.width : args[1], pxH = isInline ? args[0]?.height : args[2];
           const base: PageImage = { page: p, key, box, pxW: pxW ?? 0, pxH: pxH ?? 0 };
+          // 같은 쪽에 같은 이미지를 두 번 그린 경우: 하나만 남기고 상자는 큰 쪽
+          const dup = pageSeen.get(key);
+          if (dup) { if (box.w * box.h > dup.box.w * dup.box.h) dup.box = box; continue; }
           const prev = done.get(key);
-          if (prev) { out.push({ ...prev, page: p, box }); continue; }
+          // 반복 감지 주의: pdf.js는 둘째 쪽부터 공용 이름(g_…)을 쓰므로 첫 등장은 반복으로 안 잡힘. 미리보기의 '빼기'가 마지막 보루.
+          if (prev) { const e = { ...prev, page: p, box }; out.push(e); pageSeen.set(key, e); continue; }
           // 원래 크기를 알면 먼저 거름(작은 장식은 풀지 않음)
           if (pxW && pxH && !keepImage(base)) continue;
           try {
@@ -115,7 +120,7 @@ export async function extractImages(pdf: any, onProgress: (page: number, total: 
             const blob = await toJpeg(outCv);
             scaled(outCv, thCv, THUMB_SIDE);
             const ex: Extracted = { ...img, blob, w, h, thumb: thCv.toDataURL('image/jpeg', 0.8) };
-            done.set(key, ex); out.push(ex);
+            done.set(key, ex); out.push(ex); pageSeen.set(key, ex);
           } catch (e: any) {
             onFail?.({ page: p, key, reason: e?.message || String(e) });
           } finally {

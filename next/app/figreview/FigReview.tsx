@@ -21,7 +21,7 @@ const ZOOMS: [string, string][] = [['fit', '맞춤'], ['0.5', '50%'], ['1', '100
 const fmt = (t: string | null) => (t ? new Date(t).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }) : '');
 
 export function FigReview() {
-  const { session } = useAuth();
+  const { session, profile } = useAuth();
   const uid = session?.user.id ?? null;
   const [books, setBooks] = useState<Book[]>([]);
   const [cur, setCur] = useState<string | undefined>(undefined);
@@ -203,7 +203,7 @@ export function FigReview() {
         {umsg && <div className={'msg' + (umsg.bad ? ' bad' : '')}>{umsg.t}</div>}
       </section>
 
-      {cur && <PdfFigures key={cur} book={cur} uid={uid} onDone={() => loadAll(cur)} />}
+      {cur && <PdfFigures key={cur} book={cur} uid={uid} isAdmin={profile?.role === 'admin'} onDone={() => loadAll(cur)} />}
 
       <div className={css.lay}>
         <section className="card" aria-labelledby="l-h">

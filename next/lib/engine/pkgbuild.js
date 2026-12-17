@@ -72,13 +72,14 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
           if (cap) {
             flushList();
             const f = figures.find(x => normNo(x.no) === cap.no), files = f && f.source_files || [];
+            // 배치되는 <figure>의 id는 옛 길과 같이 fig-{원래 번호}(layoutengine이 id.slice(4)로 fig를 찾음). 아래 sanitized id는 설명 없는 문단용
             const fid = 'fig-' + cap.no.replace(/[^\p{L}\p{N}-]/gu, '_');
             if (f) foundNos.add(cap.no);
             if (files.length && !placedNos.has(cap.no)) {
               const label = (lang === 'en' ? 'Figure ' : '그림 ') + cap.no, text = f.caption || cap.caption;
               const imgs = files.map(fn => `<img data-file="${esc(fn)}" src="" alt="${esc(label + ' ' + text)}"/>`).join('');
               const body = files.length > 1 ? `<div class="figgrid">${imgs}</div>` : imgs;
-              out.push({ tag: 'figure', html: `<figure id="${esc(fid)}" class="wide">${body}<figcaption><b>${esc(label)}</b> ${esc(text)}</figcaption></figure>`, fig: f.no });
+              out.push({ tag: 'figure', html: `<figure id="fig-${esc(f.no)}" class="wide">${body}<figcaption><b>${esc(label)}</b> ${esc(text)}</figcaption></figure>`, fig: f.no });
               placedNos.add(cap.no);
             } else push('p', `<p class="figcap-missing" id="${esc(fid)}">${esc(b.text)}</p>`);
             continue;

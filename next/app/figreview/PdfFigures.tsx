@@ -16,7 +16,7 @@ const OUT = ''; // '빼기'
 const safeName = (n: string) => n.replace(/[^\w.-]/g, '_');
 const mb = (b: number) => (b / 1048576).toFixed(1);
 
-export function PdfFigures({ book, uid, onDone }: { book: string; uid: string | null; onDone: () => Promise<void> | void }) {
+export function PdfFigures({ book, uid, isAdmin, onDone }: { book: string; uid: string | null; isAdmin: boolean; onDone: () => Promise<void> | void }) {
   const [msList, setMsList] = useState<Ms[]>([]);
   const [msId, setMsId] = useState('');
   const [busy, setBusy] = useState(false);
@@ -53,14 +53,21 @@ export function PdfFigures({ book, uid, onDone }: { book: string; uid: string | 
       if (error || !f) throw new Error('원고를 받지 못했습니다: ' + (error?.message || ''));
       const lib = await getPdfjs();
       const pdf = await lib.getDocument({ data: await f.arrayBuffer() }).promise;
-      let failed = 0;
-      const imgs = await extractImages(pdf, (p, t) => setMsg({ t: `이미지 꺼내는 중 ${p}/${t}쪽`, bad: false }), () => { failed++; });
-      const pages = pdf.numPages; pdf.destroy();
+      let failed = 0, imgs: Extracted[], pages: number;
+      try {
+        imgs = await extractImages(pdf, (p, t) => setMsg({ t: `이미지 꺼내는 중 ${p}/${t}쪽`, bad: false }), () => { failed++; });
+        pages = pdf.numPages;
+      } finally { pdf.destroy(); }
       setMsg({ t: '설명 줄 읽는 중…', bad: false });
-      const { data: bl, error: be } = await sb.from('structured_blocks').select('seq,page,type,text,bbox').eq('manuscript_id', m.id).order('seq');
-      if (be) throw new Error('블록을 읽지 못했습니다: ' + be.message);
+      const bl: Omit<CaptionBlock, 'order'>[] = [];
+      for (let from = 0; ; from += 1000) { // 한 번에 1000줄까지만 오므로 쪽수대로 이어 읽음
+        const { data, error: be } = await sb.from('structured_blocks').select('seq,page,type,text,bbox').eq('manuscript_id', m.id).order('seq').range(from, from + 999);
+        if (be) throw new Error('블록을 읽지 못했습니다: ' + be.message);
+        bl.push(...((data as Omit<CaptionBlock, 'order'>[]) || []));
+        if (!data || data.length < 1000) break;
+      }
       const perPage = new Map<number, number>();
-      const blocks: CaptionBlock[] = ((bl as Omit<CaptionBlock, 'order'>[]) || []).map(b => {
+      const blocks: CaptionBlock[] = bl.map(b => {
         const order = perPage.get(b.page) ?? 0; perPage.set(b.page, order + 1);
         return { ...b, bbox: b.bbox ?? null, order };
       });
@@ -123,20 +130,23 @@ export function PdfFigures({ book, uid, onDone }: { book: string; uid: string | 
     if (!list.length) { setMsg({ t: '등록할 그림이 없습니다.', bad: true }); return; }
     if (!confirm(`그림 ${list.length}개를 그림 대장에 등록하고 원본 이미지를 올립니다. 진행할까요?`)) return;
     setBusy(true);
-    let added = 0, updated = 0, files = 0, removed = 0; const fails: string[] = [];
+    let added = 0, updated = 0, files = 0, removed = 0, skippedStale = 0, failStale = 0; const fails: string[] = [];
     try {
       const ex = await loadExisting();
       for (const [n, g] of list.entries()) {
         setMsg({ t: `등록하고 올리는 중 ${n + 1}/${list.length}: 그림 ${g.no}`, bad: false });
         const names = g.idx.map((_, k) => fileNameFor(g.no, k + 1));
         const old = ex.get(normNo(g.no));
-        const row: Record<string, unknown> = old
-          ? { book_id: book, no: old.no, caption: g.caption, source_files: mergeSourceFiles(old.source_files, names) }
-          : { book_id: book, no: g.no, caption: g.caption, source_files: names, source_type: '미확인', rights_status: '확인 필요', note: `PDF 원고 p.${g.page}에서 꺼냄` };
-        const { data: fr, error: fe } = await sb.from('figures').upsert(row, { onConflict: 'book_id,no' }).select('id').single();
-        if (fe || !fr) { fails.push(`그림 ${g.no}(${fe?.message || '저장 안 됨'})`); continue; }
-        const fid = (fr as { id: number | string }).id;
-        if (old) updated++; else added++;
+        let fid: number | string;
+        if (old) { // 이미 있는 그림: 설명·파일 목록만 고침(다른 칸은 그대로)
+          const { data: ur, error: ue } = await sb.from('figures').update({ caption: g.caption, source_files: mergeSourceFiles(old.source_files, names) }).eq('id', old.id).select('id');
+          if (ue || !ur || !ur.length) { fails.push(`그림 ${g.no}(${ue?.message || '고쳐지지 않음(권한 없음?)'})`); continue; }
+          fid = old.id; updated++;
+        } else {
+          const { data: ir, error: ie } = await sb.from('figures').upsert({ book_id: book, no: g.no, caption: g.caption, source_files: names, source_type: '미확인', rights_status: '확인 필요', note: `PDF 원고 p.${g.page}에서 꺼냄` }, { onConflict: 'book_id,no' }).select('id').single();
+          if (ie || !ir) { fails.push(`그림 ${g.no}(${ie?.message || '저장 안 됨'})`); continue; }
+          fid = (ir as { id: number | string }).id; added++;
+        }
         for (const [k, i] of g.idx.entries()) {
           const im = pv.imgs[i], name = names[k], path = `${book}/${fid}/orig/${safeName(name)}`;
           const u = await sb.storage.from('figure-images').upload(path, im.blob, { upsert: true, contentType: 'image/jpeg' });
@@ -145,24 +155,29 @@ export function PdfFigures({ book, uid, onDone }: { book: string; uid: string | 
           if (r2.error) { fails.push(`${name}(${r2.error.message})`); continue; }
           files++;
         }
-        // 다시 꺼냈을 때 새 목록에 없는 옛 PDF- 원본(사람이 올린 파일·수정본은 그대로)
+        // 다시 꺼냈을 때 새 목록에 없는 옛 PDF- 원본(사람이 올린 파일·수정본은 그대로). 지우기 권한은 관리자만 있음
         if (old) {
-          const { data: oi } = await sb.from('figure_images').select('id,filename,storage_path').eq('figure_id', fid).eq('variant', '원본');
+          const { data: oi, error: oe } = await sb.from('figure_images').select('id,filename,storage_path').eq('figure_id', fid).eq('variant', '원본');
           const rowsOld = (oi as { id: number | string; filename: string; storage_path: string }[]) || [];
           const stale = new Set(staleFiles([...new Set([...(old.source_files || []), ...rowsOld.map(x => x.filename)])], names));
-          const gone = rowsOld.filter(x => stale.has(x.filename));
-          if (gone.length) {
-            const d = await sb.from('figure_images').delete().in('id', gone.map(x => x.id));
-            if (d.error) fails.push(`그림 ${g.no} 옛 파일 행(${d.error.message})`);
-            else {
-              const s = await sb.storage.from('figure-images').remove(gone.map(x => x.storage_path));
-              if (s.error) fails.push(`그림 ${g.no} 옛 파일(${s.error.message})`);
-              removed += gone.length;
+          const gone = oe ? [] : rowsOld.filter(x => stale.has(x.filename));
+          if (oe) failStale++;
+          else if (gone.length && !isAdmin) skippedStale += gone.length;
+          else if (gone.length) {
+            // 저장소 파일 먼저, 그다음 행(행이 남으면 눈에 보이지만, 파일만 남으면 보이지 않는 찌꺼기가 됨)
+            const s1 = await sb.storage.from('figure-images').remove(gone.map(x => x.storage_path));
+            const okPaths = new Set((s1.data || []).map(o => o.name));
+            const goneOk = s1.error ? [] : gone.filter(x => okPaths.has(x.storage_path));
+            failStale += gone.length - goneOk.length;
+            if (goneOk.length) {
+              const d = await sb.from('figure_images').delete().in('id', goneOk.map(x => x.id)).select('id');
+              const n = d.error ? 0 : (d.data || []).length;
+              removed += n; failStale += goneOk.length - n;
             }
           }
         }
       }
-      setMsg({ t: `끝: 등록 ${added} · 갱신 ${updated} · 올린 파일 ${files} · 지운 옛 파일 ${removed}` + (fails.length ? ` · 실패 ${fails.length}: ${fails.join(', ')}` : ''), bad: fails.length > 0 });
+      setMsg({ t: `끝: 등록 ${added} · 갱신 ${updated} · 올린 파일 ${files} · 지운 옛 파일 ${removed}` + (skippedStale ? ` · 오래된 PDF 파일 ${skippedStale}개는 관리자만 지울 수 있어 남겨 두었습니다.` : '') + (failStale ? ` · 오래된 파일 ${failStale}개를 지우지 못했습니다.` : '') + (fails.length ? ` · 실패 ${fails.length}: ${fails.join(', ')}` : ''), bad: fails.length > 0 });
       setExisting(await loadExisting());
       await onDone();
     } catch (e) {
