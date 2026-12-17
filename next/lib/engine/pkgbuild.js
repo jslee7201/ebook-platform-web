@@ -18,7 +18,8 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
   const SPLIT_CSS = `
 .book .scene-break{text-align:center;text-indent:0;margin:1.2em 0;letter-spacing:.4em;color:var(--muted)}
 .book .part-open{text-align:center;padding-top:30%;break-before:page;break-after:page}
-.book .part-open h1{margin-top:.4em}`;
+.book .part-open h1{margin-top:.4em}
+.book .fn{font-size:.82em;line-height:1.5;color:var(--muted);text-indent:0;margin:.3em 0}`;
   const EN_FONTS = '<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&family=Noto+Serif:wght@400;700&family=Noto+Sans+SC:wght@400;700&family=Noto+Serif+SC:wght@400;700&display=swap" rel="stylesheet">';
 
   // fig.no 'S2-F1' → 장 2, 본문 표기 '1' / 'S3-F2-4' → '2-4'
@@ -58,7 +59,11 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
       const vidHtml = v => `<aside class="box video" role="note" id="vid-${esc(v.code)}"><img src="${esc(qrBase + v.code + '.png')}" alt="QR code for ${esc(v.label)}"/><div><div class="vt">${esc(v.label)}. ${esc(v.title)}</div><div>${esc(v.description || '')}</div><div class="vs">${v.duration_sec ? 'Running time ' + mmss(v.duration_sec) + ' · ' : ''}Scan the QR code to watch.</div></div></aside>`;
       for (const b of c.blocks) {
         if (b === head) continue;
-        if (b.type === 'skip' || (split && b.type === 'label')) continue;   // PDF 원고에서 뺀 줄·꼬리표
+        if (b.type === 'skip') continue;   // PDF 원고에서 뺀 줄
+        if (split && b.type === 'label') {   // PDF 쪽 아래 각주: 기호만 있는 줄은 빼고 작은 글씨로
+          const t = (b.text || '').trim(); if (/^[*†‡§¶\s]*$/.test(t)) continue;
+          push('p', `<p class="fn" id="${esc(c.id)}-b${b.seq}">${esc(t)}</p>`); continue;
+        }
         if (b.type === 'break') { push('p', `<p class="scene-break" id="${esc(c.id)}-b${b.seq}">· · ·</p>`); continue; }
         if (b.type === 'figure') continue;            // 원고 속 그림은 그림 대장의 이미지로 대신함
         if (b.type === 'list') { (list ||= []).push(b.text); continue; }

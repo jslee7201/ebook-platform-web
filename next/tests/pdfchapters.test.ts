@@ -6,7 +6,7 @@ import { PkgBuild } from '../lib/engine/pkgbuild.js';
 const B = (seq: number, type: string, text: string | null = null) => ({ seq, type, text: text ?? type });
 const pdfBlocks = () => [
   B(1, 'para', '앞글'), B(2, 'part', '1부 원인'), B(3, 'h1', '1장. 두 가지'), B(4, 'h2', '소제목'),
-  B(5, 'break'), B(6, 'para', '본문'), B(7, 'skip', '쪽번호'), B(8, 'label', 'LABELTEXT'),
+  B(5, 'break'), B(6, 'para', '본문'), B(7, 'skip', '쪽번호'), B(8, 'label', 'LABELTEXT'), B(12, 'label', '*'), B(13, 'label', '† '),
   B(9, 'heading', '남은 제목'), B(10, 'h1', '프롤로그'), B(11, 'para', '끝'),
 ];
 const tpl = { imprint: '', layout: {}, sizes: {}, page_css: '', css: '', font_link: '' };
@@ -36,7 +36,7 @@ test('PDF 한 원고를 부·장으로 나눈다', () => {
   assert.equal(ch.length, 3);
   assert.deepEqual([ch[0].id, ch[0].kind, ch[0].chapLabel, ch[0].title, ch[0].blocks], ['P1', 'part', '1부', '원인', []]);
   assert.deepEqual([ch[1].id, ch[1].no, ch[1].chapLabel, ch[1].title], ['S1', 1, '1장', '두 가지']);
-  assert.deepEqual(ch[1].blocks.map(b => b.type), ['para', 'h1', 'h2', 'break', 'para', 'h2']);
+  assert.deepEqual(ch[1].blocks.map(b => b.type), ['para', 'h1', 'h2', 'break', 'para', 'label', 'h2']);
   assert.deepEqual([ch[2].id, ch[2].no, ch[2].chapLabel, ch[2].title], ['S2', 2, null, '프롤로그']);
   assert.deepEqual(ch[2].blocks.map(b => b.type), ['h1', 'para']);
 });
@@ -51,7 +51,7 @@ test('첫 장 앞 본문은 사라지지 않고, 한글 원고는 번호를 이�
   assert.deepEqual([ch[1].id, ch[1].no, ch[1].author], ['S2', 2, 'C']);
 });
 
-test('PkgBuild: 부 쪽·번호 없는 장·장면 구분·label 제외', () => {
+test('PkgBuild: 부 쪽·번호 없는 장·장면 구분·각주(label)는 작은 글씨, 기호만 있는 줄은 뺌', () => {
   const pk = build(toChapters([{ filename: 'book.pdf', blocks: pdfBlocks() }]));
   const [p1, s1, s2] = pk.chapters;
   assert.match(p1.header, /part-open/);
@@ -63,7 +63,9 @@ test('PkgBuild: 부 쪽·번호 없는 장·장면 구분·label 제외', () => 
   assert.match(s2.header, /프롤로그/);
   const all = pk.chapters.flatMap((c: { blocks: { html: string }[] }) => c.blocks.map(b => b.html)).join('');
   assert.match(all, /class="scene-break"/);
-  assert.doesNotMatch(all, /LABELTEXT/);
+  assert.match(all, /<p class="fn" id="[^"]+">LABELTEXT<\/p>/);
+  assert.doesNotMatch(all, />\*<|>†/);
+  assert.match(pk.css, /\.fn\{/);
   assert.match(pk.css, /\.scene-break/);
 });
 

@@ -7,6 +7,11 @@ export type Chapter = {
   kind?: 'part'; chapLabel?: string | null; title?: string;
 };
 
+/** 각주 기호만 있는 줄인지: '*', '†', '‡', '§', '**' 같은 것 */
+export function isMarkOnly(t: string | null): boolean {
+  return /^[\s*†‡§¶]*$/.test(t || '');
+}
+
 export function needsSplit(ms: SrcMs[]): boolean {
   return ms.some(m => isPdfName(m.filename) && m.blocks.some(b => b.type === 'part' || b.type === 'h1'));
 }
@@ -45,7 +50,8 @@ export function toChapters(ms: SrcMs[]): Chapter[] {
       return;
     }
     for (const b of m.blocks) {
-      if (b.type === 'skip' || b.type === 'label') continue;
+      // 'label'은 PDF 쪽 아래 각주(작은 글씨). 기호만 있는 줄(*, †, ‡ …)만 빼고 남긴다.
+      if (b.type === 'skip' || (b.type === 'label' && isMarkOnly(b.text))) continue;
       if (b.type === 'part') {
         const t = (b.text || '').trim();
         const pm = t.match(/^(\d+)\s*부\s*[.:]?\s*(.*)$/);
