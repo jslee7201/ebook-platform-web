@@ -55,6 +55,7 @@ export function ProofScreen() {
   const [startPage, setStartPage] = useState(first.p);
   const [listMsg, setListMsg] = useState<{ t: string; bad: boolean } | null>(null);
   const bookRef = useRef<string | undefined>(undefined);
+  const pendingV = useRef<number | null>(first.v); // 주소의 v가 실제로 있는지 첫 목록에서 확인
 
   const { done, mine } = visibleProofs(rows, uid);
   const proof = done.find((r) => r.version === ver) ?? null;
@@ -72,18 +73,32 @@ export function ProofScreen() {
 
   // ---------- 불러오기 ----------
   const loadBooks = useCallback(async () => {
-    const { data } = await sb.from('books').select('id,title').order('title');
+    const { data, error } = await sb.from('books').select('id,title').order('title');
+    if (error) setListMsg({ t: '책 목록을 불러오지 못했습니다: ' + error.message, bad: true });
     const list = (data as Book[]) || [];
     setBooks(list);
+    if (first.book && !list.some((b) => b.id === first.book)) {
+      // 주소의 책이 없으면 첫 책으로, 판은 고르지 않음
+      pendingV.current = null;
+      setVer(null); setStartPage(1);
+      if (list[0]) writeUrl(list[0].id, null);
+    }
     setBook((prev) => prev ?? (list.find((b) => b.id === first.book) || list[0])?.id);
-  }, [first]);
+  }, [first, writeUrl]);
 
   const loadProofs = useCallback(async (b: string) => {
     const { data, error } = await sb.from('proofs').select('*').eq('book_id', b).order('version', { ascending: false });
     if (bookRef.current !== b) return;
     if (error) setListMsg({ t: '확인본 목록을 불러오지 못했습니다: ' + error.message, bad: true });
-    setRows((data as Proof[]) || []);
-  }, []);
+    const list = (data as Proof[]) || [];
+    setRows(list);
+    const v = pendingV.current;
+    pendingV.current = null;
+    if (v !== null && !list.some((r) => r.version === v && r.status === '완료')) {
+      // 주소의 판이 없으면 고르지 않고 주소도 맞춤
+      setVer(null); setStartPage(1); writeUrl(b, null);
+    }
+  }, [writeUrl]);
 
   // 응답을 받은 뒤(await 뒤)에만 상태를 바꿈
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -96,10 +111,12 @@ export function ProofScreen() {
 
   function pickBook(b: string) {
     if (b === book) return;
-    setBook(b); setRows([]); setVer(null); setStartPage(1); setListMsg(null);
+    pendingV.current = null;
+    setBook(b); setRows([]); setVer(null); setStartPage(1); setListMsg(null); setMade(null); setSigStuck(null);
     writeUrl(b, null);
   }
   function openProof(v: number, p = 1) {
+    if (v !== ver) { setMade(null); setSigStuck(null); }
     setVer(v); setStartPage(p);
     writeUrl(book, v, p);
   }
@@ -122,13 +139,28 @@ export function ProofScreen() {
   const urls = sig && sig.proofId === proofId ? sig : null;
 
   const onPage = useCallback((p: number) => { writeUrl(book, ver, p); }, [writeUrl, book, ver]);
-  const onImageError = useCallback(() => { setSigTick((t) => t + 1); }, []);
+  // 사진이 깨지면 다시 받되, 같은 확인본은 60초에 한 번까지. 그 안에 또 깨지면 멈추고 안내.
+  const lastRefetch = useRef<{ proofId: number; at: number } | null>(null);
+  const [sigStuck, setSigStuck] = useState<number | null>(null);
+  const proofIdRef = useRef<number | null>(null);
+  useEffect(() => { proofIdRef.current = proofId; }, [proofId]);
+  const onImageError = useCallback(() => {
+    const id = proofIdRef.current;
+    if (id === null) return;
+    // 사진 오류 때 부르는 콜백(렌더 중이 아님)
+    // eslint-disable-next-line react-hooks/purity
+    const t = Date.now(), last = lastRefetch.current;
+    if (last && last.proofId === id && t - last.at < 60000) { setSigStuck(id); return; }
+    lastRefetch.current = { proofId: id, at: t };
+    setSigTick((n) => n + 1);
+  }, []);
 
   // ---------- 이름 고치기 ----------
-  async function saveLabel(p: Proof, value: string) {
-    const label = value.trim();
-    if (!label || label === p.label) return;
+  async function saveLabel(p: Proof, el: HTMLInputElement) {
+    const label = el.value.trim();
+    if (!label || label === p.label) { el.value = p.label; return; }
     const { error } = await sb.from('proofs').update({ label }).eq('id', p.id);
+    if (error) el.value = p.label; // 실패하면 DB 값으로 되돌림
     setListMsg(error ? { t: '이름을 바꾸지 못했습니다: ' + error.message, bad: true } : { t: `v${p.version} 이름을 바꿨습니다.`, bad: false });
     if (book) loadProofs(book);
   }
@@ -155,7 +187,7 @@ export function ProofScreen() {
     else if (r.failed) setListMsg({ t: `사진 ${r.failed}장을 못 지웠습니다. 다시 눌러 주세요.`, bad: true });
     else {
       setListMsg({ t: `v${p.version} ${p.label}을 지웠습니다.`, bad: false });
-      setVer(null); writeUrl(book, null);
+      setVer(null); setMade(null); writeUrl(book, null);
     }
     loadProofs(book);
   }
@@ -169,23 +201,29 @@ export function ProofScreen() {
   const [progress, setProgress] = useState<{ n: number; total: number } | null>(null);
   const [makeMsg, setMakeMsg] = useState<{ t: string; bad: boolean } | null>(null);
 
+  const fileSeq = useRef(0);
+  const makingRef = useRef(false);
   async function pickFile(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0] ?? null;
+    const seq = ++fileSeq.current; // 빨리 두 번 고르면 앞의 결과는 버림
     setFile(f); setEstPages(null); setMakeMsg(null);
     if (!f) return;
     try {
-      setEstPages(await countPdfPages(f));
+      const n = await countPdfPages(f);
+      if (seq === fileSeq.current) setEstPages(n);
     } catch (err) {
-      setMakeMsg({ t: 'PDF를 읽지 못했습니다: ' + (err instanceof Error ? err.message : String(err)), bad: true });
+      if (seq === fileSeq.current) setMakeMsg({ t: 'PDF를 읽지 못했습니다: ' + (err instanceof Error ? err.message : String(err)), bad: true });
     }
   }
 
   async function make() {
     const b = book;
-    if (!b || !file || !label.trim() || making) return;
+    if (!b || !file || !label.trim() || makingRef.current) return;
+    makingRef.current = true;
     setMaking(true); setMakeMsg(null); setProgress(null);
     const ins = await sb.from('proofs').insert({ book_id: b, label: label.trim(), kind }).select('id,version').single();
     if (ins.error || !ins.data) {
+      makingRef.current = false;
       setMaking(false);
       setMakeMsg({ t: '확인본을 만들지 못했습니다: ' + (ins.error?.message ?? '알 수 없는 오류'), bad: true });
       return;
@@ -210,6 +248,7 @@ export function ProofScreen() {
       setMakeMsg({ t: `${at}쪽에서 멈췄습니다: ${err instanceof Error ? err.message : String(err)}. 아래 "만들다 멈춘 확인본"에서 정리할 수 있습니다.`, bad: true });
       if (bookRef.current === b) loadProofs(b);
     } finally {
+      makingRef.current = false;
       setMaking(false); setProgress(null);
     }
   }
@@ -233,17 +272,26 @@ export function ProofScreen() {
   }, [proofId, loadLinks]);
   const shownLinks = links.filter((l) => l.proof_id === proofId);
 
+  const linkingRef = useRef(false);
   async function makeLink() {
-    if (proofId === null) return;
+    if (proofId === null || linkingRef.current) return;
+    linkingRef.current = true;
     setLinkMsg(null);
-    const token = newToken();
-    const token_hash = await sha256Hex(token);
-    const expires_at = new Date(Date.now() + days * 86400000).toISOString();
-    const { error } = await sb.from('proof_links').insert({ proof_id: proofId, token_hash, expires_at, note: note.trim() || null });
+    const pid = proofId;
+    let error: { message: string } | null = null;
+    let token = '';
+    try {
+      token = newToken();
+      const token_hash = await sha256Hex(token);
+      const expires_at = new Date(Date.now() + days * 86400000).toISOString();
+      ({ error } = await sb.from('proof_links').insert({ proof_id: pid, token_hash, expires_at, note: note.trim() || null }));
+    } finally {
+      linkingRef.current = false;
+    }
     if (error) { setLinkMsg({ t: '링크를 만들지 못했습니다: ' + error.message, bad: true }); return; }
-    setMade({ proofId, url: shareUrl(location.origin, token) });
+    setMade({ proofId: pid, url: shareUrl(location.origin, token) });
     setNote('');
-    loadLinks(proofId);
+    loadLinks(pid);
   }
   async function copyLink(url: string) {
     try {
@@ -281,7 +329,7 @@ export function ProofScreen() {
                 {done.map((p) => (
                   <tr key={p.id} aria-current={p.id === proofId ? 'true' : undefined}>
                     <td><b>v{p.version}</b></td>
-                    <td><input key={p.label} className={s.label} defaultValue={p.label} aria-label={`v${p.version} 이름`} onBlur={(e) => saveLabel(p, e.currentTarget.value)} /></td>
+                    <td><input key={p.label} className={s.label} defaultValue={p.label} aria-label={`v${p.version} 이름`} onBlur={(e) => saveLabel(p, e.currentTarget)} /></td>
                     <td>{p.kind}</td>
                     <td>{p.pages ?? ''}</td>
                     <td>{ymd(p.created_at)}</td>
@@ -333,6 +381,7 @@ export function ProofScreen() {
             <h2 id="pv-h">v{proof.version} {proof.label} <span className="pill">{proof.kind}</span> <span className="note">{proof.pages}쪽</span></h2>
             {isAdmin && <button type="button" className="btn ghost" disabled={busyDel === proof.id} onClick={() => removeProof(proof)}>{busyDel === proof.id ? '지우는 중…' : '이 확인본 지우기'}</button>}
           </div>
+          {sigStuck === proof.id && <p className="msg bad">사진을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.</p>}
           {!urls ? <p className="note">쪽 사진을 불러오는 중…</p>
             : urls.err ? <p className="msg bad">{urls.err}</p>
             : <Flipbook key={proof.id} urls={urls.urls} startPage={clampPage(startPage, urls.urls.length)} onPage={onPage} onImageError={onImageError} />}

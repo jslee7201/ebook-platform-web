@@ -1,6 +1,5 @@
 // 확인본 만들기: 조판 PDF를 쪽마다 JPEG로 그린다(긴 변 1600px, 품질 0.85, 10MB 넘으면 0.7).
 import { getPdfjs } from '@/lib/cdn';
-import { fitSize } from '@/lib/proof';
 
 const LONG = 1600;
 const Q = 0.85;
@@ -38,8 +37,9 @@ export async function renderPdfToJpegs(
       const page = await pdf.getPage(n);
       try {
         const base = page.getViewport({ scale: 1 });
-        const size = fitSize(base.width * 4, base.height * 4, LONG); // 충분히 크게 잡은 뒤 긴 변 1600으로
-        const viewport = page.getViewport({ scale: size.w / base.width });
+        // 모든 쪽의 긴 변을 1600px로(작은 쪽은 키우고 큰 쪽은 줄임)
+        const viewport = page.getViewport({ scale: LONG / Math.max(base.width, base.height) });
+        const size = { w: Math.round(viewport.width), h: Math.round(viewport.height) };
         canvas.width = size.w;
         canvas.height = size.h;
         const ctx = canvas.getContext('2d');
