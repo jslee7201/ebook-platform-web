@@ -8,7 +8,7 @@ export type Stage = { no: number; key: string; title: string; sub: string; items
 
 export const STAGES: Stage[] = [
   { no: 1, key: 'intake', title: '원고 접수', sub: '원고를 받아 구조화합니다', items: [
-    { slug: 'books', name: '책 정보', desc: '책 종류·학문 분야·판권·POD 설정', ported: true },
+    { slug: 'books', name: '책 정보', desc: '책 종류·학문 분야·판권·POD·도수(1·2·4도) 설정', ported: true },
     { slug: 'manuscripts', name: '원고 입력', desc: 'PDF·HWPX 보관, 글자 없는 쪽만 OCR', ported: true },
     { slug: 'convert', name: '변환 확인', desc: 'PDF를 블록으로 바꾸고 쪽마다 확인', ported: true },
     { slug: 'structure', name: '원고 구조 확인', desc: 'HWPX·DOCX 제목 체계 추정·사람 확인', ported: true },
@@ -22,7 +22,7 @@ export const STAGES: Stage[] = [
     { slug: 'queries', name: '원서 의문점', desc: '감수 판정, 원출판사 전달 목록', ported: true },
     { slug: 'figreview', name: '그림 원본 검수', desc: '원본 해상도로 확대해야 판정 가능', ported: true }] },
   { no: 4, key: 'layout', title: '조판', sub: '쪽 배치를 정하고 PDF로 냅니다', items: [
-    { slug: 'layout', name: '학습서 조판', desc: '메모 칸, 그림 같은 쪽 배치, 수동 조정', ported: true }] },
+    { slug: 'layout', name: '학습서 조판', desc: '메모 칸, 그림 같은 쪽 배치, 수동 조정, 도수 미리보기', ported: true }] },
   { no: 5, key: 'publish', title: '출간·2차 산출물', sub: '권리를 확인하고 배포·확장합니다', items: [
     { slug: 'rights', name: '권리 게이트', desc: '산출물별 계약·동의·배포 상태', ported: true },
     { slug: 'figures', name: '그림 대장', desc: '그림 출처·허락 범위·인물 동의', ported: true },
