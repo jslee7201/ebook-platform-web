@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { useAuth } from '@/components/AuthProvider';
+import { PdfFigures } from './PdfFigures';
 import css from './figreview.module.css';
 
 type Id = number | string;
@@ -201,6 +202,8 @@ export function FigReview() {
         <div className="row"><label className="note" htmlFor="up">원본 파일 올리기(여러 개 선택 가능 · 파일 이름으로 그림에 연결)</label><input type="file" id="up" accept="image/*" multiple onChange={upload} /></div>
         {umsg && <div className={'msg' + (umsg.bad ? ' bad' : '')}>{umsg.t}</div>}
       </section>
+
+      {cur && <PdfFigures key={cur} book={cur} uid={uid} onDone={() => loadAll(cur)} />}
 
       <div className={css.lay}>
         <section className="card" aria-labelledby="l-h">
