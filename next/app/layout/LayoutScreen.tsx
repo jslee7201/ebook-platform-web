@@ -62,6 +62,7 @@ export function LayoutScreen() {
   const [size, setSize] = useState('b5');
   const [theme, setTheme] = useState('medical');
   const [keys, setKeys] = useState<KeyChapter[]>([]);
+  const [hasKeyCol, setHasKeyCol] = useState(false);
   const [pins, setPins] = useState<Record<string, any>>({});
   const [pinsDirty, setPinsDirty] = useState(false);
   const [pmsg2, setPmsg2] = useState('▲▼로 그림을 한 블록씩 옮기거나 크기를 바꾸면 바로 다시 쪽을 나눠 보여 줍니다. 손댄 그림은 \'고정\'되어, 다음 자동 계산 때도 그 자리·크기를 지킵니다.');
@@ -143,7 +144,7 @@ export function LayoutScreen() {
     if (curRef.current !== book) return;
     setPkgRow(pr); setFigs(fg); setImages(imgs);
     setTpl(lay.template); setSize(lay.size); setTheme(lay.theme);
-    setKeys(Array.isArray(lay.key_chapters) ? lay.key_chapters : []);
+    setKeys(Array.isArray(lay.key_chapters) ? lay.key_chapters : []); setHasKeyCol('key_chapters' in lay);
     const usePins = lay.pins && (!lay.pins_package_version || lay.pins_package_version === pr?.version);
     const pn = usePins ? { ...lay.pins } : {};
     setPins(pn); setPinsDirty(false); setReport([]); setLastState(null); setRendered(null); setOmsg(''); setFinal(null); setTurns(null); setBar(0);
@@ -421,8 +422,9 @@ export function LayoutScreen() {
   }
 
   async function saveSettings() {
-    const row = { book_id: cur, template: tpl, size, theme, memo: tpl === '학습서' ? 'outer' : 'none', key_chapters: keys, updated_by: uid, updated_at: new Date().toISOString() };
-    const { error } = await sb.from('book_layouts').upsert(row); setRmsg(error ? '저장 실패: ' + error.message : '설정을 저장했습니다.');
+    const row = { book_id: cur, template: tpl, size, theme, memo: tpl === '학습서' ? 'outer' : 'none', ...(hasKeyCol || keys.length ? { key_chapters: keys } : {}), updated_by: uid, updated_at: new Date().toISOString() };
+    const { error } = await sb.from('book_layouts').upsert(row);
+    setRmsg(error ? (/key_chapters/.test(error.message) ? '중요 장 설정을 저장하려면 DB에 key_chapters 열이 필요합니다(관리자에게 요청).' : '저장 실패: ' + error.message) : '설정을 저장했습니다.');
   }
 
   // ---------- 올리기 ----------
@@ -575,7 +577,7 @@ export function LayoutScreen() {
           <fieldset>
             <legend>중요 장(가장자리 색띠)</legend>
             {!pkg ? <span className="note">패키지를 만든 뒤 고를 수 있습니다.</span> : <>
-              {(pkg.chapters || []).filter((c: any) => c.kind !== 'part' && (c.title || '').trim()).map((c: any) => {
+              {(pkg.chapters || []).filter((c: any, i: number, a: any[]) => c.kind !== 'part' && (c.title || '').trim() && a.findIndex((d: any) => d.kind !== 'part' && (d.title || '').trim() === c.title.trim()) === i).map((c: any) => {
                 const t = c.title.trim(), k = keys.find(x => x.title.trim() === t);
                 return (
                   <div className="row" key={c.id}>
