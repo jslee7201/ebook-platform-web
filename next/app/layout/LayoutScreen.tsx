@@ -510,7 +510,7 @@ export function LayoutScreen() {
         <section className="card" aria-labelledby="p-h">
           <h2 id="p-h">원고와 그림</h2>
           <div className="note">
-            {pkg ? `패키지 v${pkgRow.version} · ${fmt(pkgRow.uploaded_at)} · ${pkg.chapters.map((c: any) => c.kind === 'part' ? (c.chap_label ? c.chap_label + ' ' : '') + c.title : c.chap_label ? c.chap_label + ' ' + c.title : c.kind !== undefined ? c.title : c.num + '장 ' + c.title).join(', ')} · 블록 ${nBlocks}개 · 그림 파일 ${have.length}/${want.length} (수정본 ${have.filter(f => images[f].variant === '수정본').length}, 원본 ${have.filter(f => images[f].variant === '원본').length})`
+            {pkg ? `패키지 v${pkgRow.version} · ${fmt(pkgRow.uploaded_at)} · ${pkg.chapters.filter((c: any) => c.kind !== 'front').map((c: any) => c.kind === 'part' ? (c.chap_label ? c.chap_label + ' ' : '') + c.title : c.chap_label ? c.chap_label + ' ' + c.title : c.kind !== undefined ? c.title : c.num + '장 ' + c.title).join(', ')} · 블록 ${nBlocks}개 · 그림 파일 ${have.length}/${want.length} (수정본 ${have.filter(f => images[f].variant === '수정본').length}, 원본 ${have.filter(f => images[f].variant === '원본').length})`
               : pkgRow === null && cur ? <>이 책은 조판 원고 패키지가 없습니다. 관리자가 <code>플랫폼도구/layout_package.py</code>로 만든 파일을 올려야 합니다.</> : ''}
           </div>
           <details>

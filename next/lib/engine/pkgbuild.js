@@ -25,8 +25,9 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
 .book .figcap-missing{font-size:.85em;color:var(--muted);text-indent:0}`;
   const FRONT_CSS = `
 .book .front-open{display:none}
-.book figure.fullpage{break-before:page;margin:0;height:100%;display:flex;align-items:center;justify-content:center}
-.book .fullpage img{max-width:100%;max-height:100%;object-fit:contain}
+.book figure.fullpage{break-before:page;break-inside:avoid;margin:0;text-align:center}
+.book figure.fullpage img{display:block;margin:0 auto;width:100%;height:auto;object-fit:contain;max-height:calc(var(--pagedjs-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 8mm)}
+.book:not(.memo) figure.fullpage img{width:100%;height:auto;object-fit:contain;max-height:calc(var(--pagedjs-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 8mm)}
 .book figure#front-1{break-before:left}`;
   const EN_FONTS = '<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&family=Noto+Serif:wght@400;700&family=Noto+Sans+SC:wght@400;700&family=Noto+Serif+SC:wght@400;700&display=swap" rel="stylesheet">';
 

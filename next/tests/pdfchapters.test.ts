@@ -247,6 +247,9 @@ test('앞부분 그림: 첫 부 앞에 번호 순서로', () => {
   assert.ok(p.figure_files.includes('a.png') && p.figure_files.includes('b.png'));
   assert.ok(!p.unplaced_figures.includes('앞-1') && !p.unplaced_figures.includes('앞-2'));
   assert.ok(p.css.includes('figure.fullpage'));
+  assert.ok(p.css.includes('.book:not(.memo) figure.fullpage img{'));
+  assert.ok(p.css.includes('max-height:calc(var(--pagedjs-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 8mm)'));
+  assert.ok(!p.css.includes('height:100%'));
   assert.ok(!/\([^)]*,[^)]*\)\s*\{/.test(p.css.split('figure.fullpage')[1] || ''));
 });
 
