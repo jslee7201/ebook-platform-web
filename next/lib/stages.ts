@@ -22,7 +22,8 @@ export const STAGES: Stage[] = [
     { slug: 'queries', name: '원서 의문점', desc: '감수 판정, 원출판사 전달 목록', ported: true },
     { slug: 'figreview', name: '그림 원본 검수', desc: '원본 해상도로 확대해야 판정 가능', ported: true }] },
   { no: 4, key: 'layout', title: '조판', sub: '쪽 배치를 정하고 PDF로 냅니다', items: [
-    { slug: 'layout', name: '학습서 조판', desc: '메모 칸, 그림 같은 쪽 배치, 수동 조정, 도수 미리보기', ported: true }] },
+    { slug: 'layout', name: '학습서 조판', desc: '메모 칸, 그림 같은 쪽 배치, 수동 조정, 도수 미리보기', ported: true },
+    { slug: 'proof', name: '확인본 넘겨 보기', desc: '조판 PDF를 판으로 고정해 저자·팀이 넘겨 봄', ported: true }] },
   { no: 5, key: 'publish', title: '출간·2차 산출물', sub: '권리를 확인하고 배포·확장합니다', items: [
     { slug: 'rights', name: '권리 게이트', desc: '산출물별 계약·동의·배포 상태', ported: true },
     { slug: 'figures', name: '그림 대장', desc: '그림 출처·허락 범위·인물 동의', ported: true },
