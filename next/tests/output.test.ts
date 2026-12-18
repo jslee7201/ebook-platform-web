@@ -113,3 +113,10 @@ test('themePkg: health appends css and font_link without mutating; essay same as
   assert.equal(themePkg(pkg, 'medical'), pkg);
   assert.deepEqual(themePkg(pkg, 'essay'), essayPkg(pkg, 'essay'));
 });
+
+test('건강 테마: 부 표제지·뒤 빈 쪽 연한 바탕, 대화 글자색', () => {
+  assert.ok(HEALTH_CSS.includes('html[data-theme=health] .pagedjs_page:has(.part-open),html[data-theme=health] .pagedjs_page:has(.part-open)+.pagedjs_page:not(:has(p,h1,h2,h3,figure,li,table,aside)){background:var(--tint-bg)'));
+  assert.ok(HEALTH_CSS.includes('print-color-adjust:exact'));
+  assert.ok(HEALTH_CSS.includes('--tint-bg:#eef7f1') && HEALTH_CSS.includes('--dialog-ink:#1d5f7a'));
+  assert.ok(HEALTH_CSS.includes('html[data-theme=health] .book p.dialog{color:var(--dialog-ink)}'));
+});
