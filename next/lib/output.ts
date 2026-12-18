@@ -60,8 +60,9 @@ const BRAIN_URL = `url("data:image/svg+xml,${encodeURIComponent(BRAIN_SVG)}")`;
 
 export const HEALTH_CSS =
   `${H}{--body-font:"Gowun Batang","Noto Serif KR",serif;--dialog-font:"Gowun Dodum","Noto Sans KR",sans-serif;--tint-bg:#eef7f1;--dialog-ink:#1d5f7a}` +
+  // Paged.js는 선택자를 쉼표로 나누므로 :has() 안에 쉼표를 쓰지 않는다.
   // 부 표제지 쪽과 바로 뒤 글 없는 쪽(다음 장을 오른쪽에서 시작하려고 비운 쪽)은 연한 바탕(인쇄에서도 색이 나오게)
-  `${H} .pagedjs_page:has(.part-open),${H} .pagedjs_page:has(.part-open)+.pagedjs_page:not(:has(p,h1,h2,h3,figure,li,table,aside)){background:var(--tint-bg);-webkit-print-color-adjust:exact;print-color-adjust:exact}` +
+  `${H} .pagedjs_page:has(.part-open),${H} .pagedjs_page:has(.part-open)+.pagedjs_page:not(:has(p)):not(:has(h1)):not(:has(h2)):not(:has(h3)):not(:has(figure)):not(:has(li)):not(:has(table)):not(:has(aside)){background:var(--tint-bg);-webkit-print-color-adjust:exact;print-color-adjust:exact}` +
   `${H} .book p.dialog{color:var(--dialog-ink)}` +
   `${H} .book{--base:11pt;--lh:1.9}` +
   `${H} .book p{margin-bottom:1.05em}` +

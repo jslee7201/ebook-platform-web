@@ -115,8 +115,15 @@ test('themePkg: health appends css and font_link without mutating; essay same as
 });
 
 test('건강 테마: 부 표제지·뒤 빈 쪽 연한 바탕, 대화 글자색', () => {
-  assert.ok(HEALTH_CSS.includes('html[data-theme=health] .pagedjs_page:has(.part-open),html[data-theme=health] .pagedjs_page:has(.part-open)+.pagedjs_page:not(:has(p,h1,h2,h3,figure,li,table,aside)){background:var(--tint-bg)'));
+  assert.ok(HEALTH_CSS.includes('html[data-theme=health] .pagedjs_page:has(.part-open),html[data-theme=health] .pagedjs_page:has(.part-open)+.pagedjs_page:not(:has(p)):not(:has(h1)):not(:has(h2)):not(:has(h3)):not(:has(figure)):not(:has(li)):not(:has(table)):not(:has(aside)){background:var(--tint-bg)'));
   assert.ok(HEALTH_CSS.includes('print-color-adjust:exact'));
   assert.ok(HEALTH_CSS.includes('--tint-bg:#eef7f1') && HEALTH_CSS.includes('--dialog-ink:#1d5f7a'));
   assert.ok(HEALTH_CSS.includes('html[data-theme=health] .book p.dialog{color:var(--dialog-ink)}'));
+});
+
+test('건강 테마: 괄호 안에 쉼표 없음(Paged.js가 선택자를 쉼표로 자름)', () => {
+  let depth = 0;
+  for (const ch of HEALTH_CSS.replace(/url\("[^"]*"\)/g, '')) {
+    if (ch === '(') depth++; else if (ch === ')') depth--; else if (ch === ',' && depth > 0) assert.fail('괄호 안 쉼표');
+  }
 });
