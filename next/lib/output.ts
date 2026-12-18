@@ -33,18 +33,56 @@ export function essayCss(accent?: string): string {
   return a === DEFAULT_ACCENT ? ESSAY_CSS : ESSAY_CSS.replace(`--accent:${DEFAULT_ACCENT};--accent2:${DEFAULT_ACCENT};`, `--accent:${a};--accent2:${a};`);
 }
 
-/** 테마가 essay면 </style> 앞에 에세이 CSS를 넣고, 아니면 입력을 그대로 돌려줌 */
+// ---------- 건강 테마 ----------
+// 건강 실용서(4~50대 독자): 고운바탕 본문, 고운돋움 대화, 주아 소제목 + 뇌 아이콘, 11pt / 줄 간격 1.9.
+// 뇌 아이콘: Lucide 'brain' (https://lucide.dev, ISC 라이선스). 마스크로 쓰므로 색은 --accent2.
+const H = 'html[data-theme=health]';
+
+export const HEALTH_FONT_LINK =
+  '<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet">';
+
+const BRAIN_PATHS = [
+  'M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z',
+  'M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z',
+  'M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4',
+  'M17.599 6.5a3 3 0 0 0 .399-1.375',
+  'M6.003 5.125A3 3 0 0 0 6.401 6.5',
+  'M3.477 10.896a4 4 0 0 1 .585-.396',
+  'M19.938 10.5a4 4 0 0 1 .585.396',
+  'M6 18a4 4 0 0 1-1.967-.516',
+  'M19.967 17.484A4 4 0 0 1 18 18',
+];
+const BRAIN_SVG =
+  "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>" +
+  BRAIN_PATHS.map(d => `<path d='${d}'/>`).join('') +
+  '</svg>';
+const BRAIN_URL = `url("data:image/svg+xml,${encodeURIComponent(BRAIN_SVG)}")`;
+
+export const HEALTH_CSS =
+  `${H}{--body-font:"Gowun Batang","Noto Serif KR",serif;--dialog-font:"Gowun Dodum","Noto Sans KR",sans-serif}` +
+  `${H} .book{--base:11pt;--lh:1.9}` +
+  `${H} .book p{margin-bottom:1.05em}` +
+  `${H} .book h2{font-family:"Jua","Noto Sans KR",sans-serif;font-weight:400;border:0;border-left:0;padding-left:0;display:flex;align-items:center;gap:.4em}` +
+  `${H} .book h2::before{content:'';flex:none;width:1.15em;height:1.15em;background:var(--accent2);-webkit-mask:${BRAIN_URL} center/contain no-repeat;mask:${BRAIN_URL} center/contain no-repeat}`;
+
+/** 테마가 essay·health면 </style> 앞에 그 테마 CSS(health는 head 안 <style> 앞에 글꼴 link도)를 넣고, 아니면 입력을 그대로 돌려줌 */
 export function decorate(html: string, o: { theme: string; accent?: string }): string {
-  if (o.theme !== 'essay') return html;
+  if (o.theme !== 'essay' && o.theme !== 'health') return html;
   const i = html.indexOf('</style>');
   if (i < 0) return html;
-  return html.slice(0, i) + essayCss(o.accent) + html.slice(i);
+  if (o.theme === 'essay') return html.slice(0, i) + essayCss(o.accent) + html.slice(i);
+  const out = html.slice(0, i) + HEALTH_CSS + html.slice(i);
+  const j = out.indexOf('<style');
+  return j < 0 ? out : out.slice(0, j) + HEALTH_FONT_LINK + out.slice(j);
 }
 
-/** optimize(엔진 안에서 buildHtml을 부름)용: essay면 pkg.css 뒤에 ESSAY_CSS를 붙인 사본, 아니면 같은 pkg 그대로 */
-export function essayPkg<T extends { css: string }>(pkg: T, theme: string, accent?: string): T {
-  return theme === 'essay' ? { ...pkg, css: pkg.css + essayCss(accent) } : pkg;
+/** optimize(엔진 안에서 buildHtml을 부름)용: essay·health면 css(와 health는 font_link)를 덧붙인 사본, 아니면 같은 pkg 그대로 */
+export function themePkg<T extends { css: string; font_link?: string }>(pkg: T, theme: string, accent?: string): T {
+  if (theme === 'essay') return { ...pkg, css: pkg.css + essayCss(accent) };
+  if (theme === 'health') return { ...pkg, css: pkg.css + HEALTH_CSS, font_link: (pkg.font_link || '') + HEALTH_FONT_LINK };
+  return pkg;
 }
+export const essayPkg = themePkg;
 
 // ---------- 출력 문서(인쇄용·PDF e-book) ----------
 // 본문 미리보기 HTML(엔진 결과 + decorate)에 e-book 표지·앞부분을 <main> 바로 뒤에 넣음. 본문 HTML은 그대로.

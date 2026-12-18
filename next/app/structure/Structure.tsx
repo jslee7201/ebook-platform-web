@@ -8,6 +8,7 @@ import { useAuth } from '@/components/AuthProvider';
 import { Hwpx } from '@/lib/engine/hwpx';
 import { Docx } from '@/lib/engine/docx';
 import { NoteSplit } from '@/lib/engine/notesplit';
+import { findDialogs } from '@/lib/dialog';
 import { isPdfName, classifyPdf, PDF_TYPES, type PdfBlock } from '@/lib/pdfstructure';
 import css from './structure.module.css';
 
@@ -16,7 +17,7 @@ type Ms = { id: string; filename: string; kind: string; convert_status: string; 
 type Blk = { id: number | string; seq: number; type: string; text: string | null; infer_rule: string | null; infer_confidence: string | null; confirmed_at: string | null; page?: number | null; meta?: Record<string, unknown> | null };
 type Msg = { node: React.ReactNode; bad?: boolean } | null;
 
-const TYPES: Record<string, string> = { h1: '절 제목', h2: '중제목', h3: '소제목', h4: '세부 제목', lead: '도입문', para: '본문' };
+const TYPES: Record<string, string> = { h1: '절 제목', h2: '중제목', h3: '소제목', h4: '세부 제목', lead: '도입문', para: '본문', dialog: '대화' };
 const isPdf = (m: Ms) => isPdfName(m.filename);
 const isStructured = (m: Ms) => /\.(hwpx|docx)$/i.test(m.filename || '') || (isPdf(m) && m.convert_status !== '변환 전');
 const fmt = (t: string | null) => (t ? new Date(t).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }) : '');
@@ -36,6 +37,7 @@ export function Structure() {
   const [blocks, setBlocks] = useState<Blk[]>([]);
   const [onlyNeed, setOnlyNeed] = useState(false);
   const [showToc, setShowToc] = useState(false);
+  const [showDialog, setShowDialog] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
 
@@ -146,6 +148,29 @@ export function Structure() {
     } finally { setBusy(false); }
   }
 
+  async function findDialogParas() {
+    if (!m) return;
+    setBusy(true); setMsg({ node: '대화 문단 찾는 중…' });
+    try {
+      const seqs = findDialogs(blocks);
+      for (const seq of seqs) {
+        const { error } = await sb.from('structured_blocks').update({ type: 'dialog' }).eq('manuscript_id', m.id).eq('seq', seq);
+        if (error) throw error;
+      }
+      if (seqs.length) {
+        const rows = seqs.map(seq => ({ manuscript_id: m.id, block_seq: seq, before_type: 'para', after_type: 'dialog', action: '대화 자동 지정', changed_by: uid }));
+        const { error: le } = await sb.from('structure_log').insert(rows);
+        if (le) throw le;
+      }
+      await loadBlocks(m.id);
+      const { data } = await sb.from('structured_blocks').select('type').eq('manuscript_id', m.id);
+      const total = ((data as { type: string }[]) || []).filter(x => x.type === 'dialog').length;
+      setMsg({ node: seqs.length ? `대화 문단 ${seqs.length}개를 정했습니다(모두 ${total}개).` : `새로 찾은 대화 문단이 없습니다(모두 ${total}개).` });
+    } catch (e: any) {
+      setMsg({ node: '대화 문단을 찾지 못했습니다: ' + (e?.message || e), bad: true });
+    } finally { setBusy(false); }
+  }
+
   async function setBlock(b: Blk, patch: Partial<Blk>, action: string) {
     const at = new Date().toISOString();
     const { error } = await sb.from('structured_blocks').update({ ...patch, confirmed_by: uid, confirmed_at: at, edited: true }).eq('id', b.id);
@@ -164,9 +189,12 @@ export function Structure() {
   const pdf = !!m && isPdf(m);
   const types = pdf ? PDF_TYPES : TYPES;
   const nToc = pdf ? blocks.filter(tocSkip).length : 0;
-  const heads = pdf
+  const nDialog = blocks.filter(b => b.type === 'dialog').length;
+  const base = pdf
     ? blocks.filter(b => pdfTouched(b) && (showToc || !tocSkip(b)))
     : blocks.filter(b => /^h[1-4]$/.test(b.type) || b.type === 'lead' || b.infer_confidence);
+  const inBase = new Set(base.map(b => b.id));
+  const heads = showDialog ? [...base, ...blocks.filter(b => b.type === 'dialog' && !inBase.has(b.id))].sort((x, y) => x.seq - y.seq) : base;
   const nHeading = blocks.filter(b => b.type === 'heading').length;
   const nType = (t: string) => blocks.filter(b => b.type === t).length;
   const nNeed = blocks.filter(need).length;
@@ -188,6 +216,7 @@ export function Structure() {
         {pdf
           ? <button className="btn" type="button" disabled={!cur || busy || !blocks.length} onClick={assignLevels}>제목 단계 정하기</button>
           : <button className="btn" type="button" disabled={!cur || busy} onClick={convert}>변환하기</button>}
+        <button className="btn" type="button" disabled={!cur || busy || !blocks.length} onClick={findDialogParas}>대화 문단 찾기</button>
         {m && <span className="note">상태 {m.convert_status}{m.converted_at ? ' · 변환 ' + fmt(m.converted_at) : ''}</span>}
       </div>
       {msg && <div className={'msg' + (msg.bad ? ' bad' : '')}>{msg.node}</div>}
@@ -204,6 +233,7 @@ export function Structure() {
         <div className="row">
           <label className="note"><input type="checkbox" checked={onlyNeed} onChange={e => setOnlyNeed(e.target.checked)} /> 확인할 곳만 보기</label>
           {pdf && <label className="note"><input type="checkbox" checked={showToc} onChange={e => setShowToc(e.target.checked)} /> 목차 쪽 블록도 보기 ({nToc})</label>}
+          <label className="note"><input type="checkbox" checked={showDialog} onChange={e => setShowDialog(e.target.checked)} /> 대화 문단도 보기 ({nDialog})</label>
           <button className="btn ghost" type="button" disabled={!blocks.length || nNeed > 0 || (pdf && nHeading > 0) || m?.convert_status === '확인 완료'} onClick={markDone}>원고 확인 완료로 바꾸기</button>
         </div>
         {pdf && nHeading > 0 && <p className="note">제목 단계를 아직 정하지 않았습니다. &apos;제목 단계 정하기&apos;를 누르세요.</p>}
