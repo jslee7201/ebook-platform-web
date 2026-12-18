@@ -10,7 +10,7 @@ import { PkgBuild as PB0 } from '@/lib/engine/pkgbuild';
 import { BOOK_KINDS, defaultsFor, POD_DEFAULTS, type OutputKind } from '@/lib/profiles';
 import { inkOf, type Ink } from '@/lib/ink';
 import { applyInk, figureRisks, type FigureRisk, type InkResult } from '@/lib/inkdom';
-import { decorate, themePkg, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS } from '@/lib/output';
+import { decorate, themePkg, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS, matchKeyChapters, keyBandCss, type KeyChapter } from '@/lib/output';
 import { collectHeadings, countFrontPages, type BookInfo, type Heading } from '@/lib/frontmatter';
 import { padPages, spineMm, coverGeometry } from '@/lib/pod';
 import { buildCoverHtml, ebookCoverHtml, type CoverInfo } from '@/lib/cover';
@@ -61,6 +61,8 @@ export function LayoutScreen() {
   const [tpl, setTpl] = useState('학습서');
   const [size, setSize] = useState('b5');
   const [theme, setTheme] = useState('medical');
+  const [keys, setKeys] = useState<KeyChapter[]>([]);
+  const [hasKeyCol, setHasKeyCol] = useState(false);
   const [pins, setPins] = useState<Record<string, any>>({});
   const [pinsDirty, setPinsDirty] = useState(false);
   const [pmsg2, setPmsg2] = useState('▲▼로 그림을 한 블록씩 옮기거나 크기를 바꾸면 바로 다시 쪽을 나눠 보여 줍니다. 손댄 그림은 \'고정\'되어, 다음 자동 계산 때도 그 자리·크기를 지킵니다.');
@@ -142,6 +144,7 @@ export function LayoutScreen() {
     if (curRef.current !== book) return;
     setPkgRow(pr); setFigs(fg); setImages(imgs);
     setTpl(lay.template); setSize(lay.size); setTheme(lay.theme);
+    setKeys(Array.isArray(lay.key_chapters) ? lay.key_chapters : []); setHasKeyCol('key_chapters' in lay);
     const usePins = lay.pins && (!lay.pins_package_version || lay.pins_package_version === pr?.version);
     const pn = usePins ? { ...lay.pins } : {};
     setPins(pn); setPinsDirty(false); setReport([]); setLastState(null); setRendered(null); setOmsg(''); setFinal(null); setTurns(null); setBar(0);
@@ -158,6 +161,8 @@ export function LayoutScreen() {
   useEffect(() => { if (cur) loadAll(cur); }, [cur, loadAll]);
 
   const pkg = pkgRow?.package;
+  const keyCss = keyBandCss(matchKeyChapters(pkg?.chapters || [], keys).hits);
+  const keyPlain = pkg ? matchKeyChapters(pkg.chapters || [], keys) : null;
   const curBook = books.find(b => b.id === cur);
   const bookAccent: string = curBook?.cover?.accent || '';
   const want: string[] = pkg?.figure_files || [];
@@ -174,7 +179,7 @@ export function LayoutScreen() {
     : inkSel === '4' ? { inks: 4 } : null;
   const inkOn = ink && (ink.inks === 1 || ink.inks === 2) ? ink : null;   // 색을 바꿀 도수(1·2도). 4도·미지정은 applyInk를 부르지 않음
   // 미리보기를 그린 조건. 지금 조건과 다르면 그린 결과(쪽수·목차 쪽 번호)로 출력하지 않음
-  const keyOf = (pn: Record<string, any>) => layoutKey({ tpl, size, theme, pins: pn, pkgVersion: pkgRow?.version ?? null, bookId: cur, ...(theme === 'essay' ? { accent: bookAccent } : {}),
+  const keyOf = (pn: Record<string, any>) => layoutKey({ tpl, size, theme, pins: pn, pkgVersion: pkgRow?.version ?? null, bookId: cur, ...(theme === 'essay' ? { accent: bookAccent } : {}), ...(keys.length ? { keys } : {}),
     ...(inkOn ? { inks: inkOn.inks, ...(inkOn.inks === 2 ? { spot: inkOn.spot?.hex.toLowerCase() } : {}) } : {}) });
   const curKey = keyOf(pins);
   const stale = !!rendered && rendered.key !== curKey;
@@ -250,7 +255,7 @@ export function LayoutScreen() {
   async function rerender(st: any, note?: string, pn?: Record<string, any>) {
     setRunning(true); setRmsg('다시 쪽을 나누는 중…');
     try {
-      const m = await renderBody(decorate(LayoutEngine.buildHtml(pkg, opts(), st), { theme, accent: bookAccent }), pn ? keyOf(pn) : curKey);
+      const m = await renderBody(decorate(LayoutEngine.buildHtml(pkg, opts(), st), { theme, accent: bookAccent, keys: keyCss }), pn ? keyOf(pn) : curKey);
       setFinal(LayoutEngine.evaluate(pkg, m)); showTurns(LayoutEngine.turnReport(m));
       setRmsg(`${m.pages}쪽` + (note ? ' · ' + note : ''));
     } catch (err: any) { setRmsg('쪽 나누기 실패: ' + err.message); }
@@ -297,7 +302,7 @@ export function LayoutScreen() {
     const nfig = pkg.chapters.reduce((s: number, c: any) => s + c.blocks.filter((b: any) => b.fig).length, 0), t0 = Date.now(); const done = new Set<string>();
     try {
       dropRisks();
-      const r = await LayoutEngine.optimize(themePkg(pkg, theme, bookAccent), opts(), frRef.current, (p: any) => {
+      const r = await LayoutEngine.optimize(themePkg(pkg, theme, bookAccent, keyCss), opts(), frRef.current, (p: any) => {
         done.add(p.figure); setBar(Math.min(100, Math.round(done.size / nfig * 100)));
         setRmsg(`그림 ${p.figure} 배치 시험 중 · 쪽 나누기 ${p.trials}회 · ${Math.round((Date.now() - t0) / 1000)}초`);
       }, pins);
@@ -306,7 +311,7 @@ export function LayoutScreen() {
       const sum: Record<string, number> = summarize(r.final);
       sum['넘김 문제'] = r.turns.filter((x: Turn) => x.turn).length; sum['펼침면 안 끊김'] = r.turns.filter((x: Turn) => !x.turn).length; if (r.track?.length) sum['줄 조정 문단'] = r.track.length;
       setRmsg(`완료: ${r.pages}쪽 · 쪽 나누기 ${r.trials}회 · ${secs}초. 실제 그림으로 미리보기를 만드는 중…`);
-      const html = decorate(LayoutEngine.buildHtml(pkg, opts(), r.state), { theme, accent: bookAccent });
+      const html = decorate(LayoutEngine.buildHtml(pkg, opts(), r.state), { theme, accent: bookAccent, keys: keyCss });
       const mr = await LayoutEngine.render(html, frRef.current); inkBody(key); recordBody(html, key, mr.pages, frRef.current?.contentDocument);   // 측정은 빈 그림으로 했으니 실제 그림으로 다시 그림(도수는 이 최종 그림에만)
       showTurns(LayoutEngine.turnReport(mr));
       setRmsg(`완료: ${r.pages}쪽 · 쪽 나누기 ${r.trials}회 · ${secs}초. 미리보기에 최종 배치가 나와 있습니다.`);
@@ -325,7 +330,7 @@ export function LayoutScreen() {
       setLastState(st);
     }
     try {
-      const m = await renderBody(decorate(LayoutEngine.buildHtml(pkg, opts(), st || {}), { theme, accent: bookAccent }), curKey);
+      const m = await renderBody(decorate(LayoutEngine.buildHtml(pkg, opts(), st || {}), { theme, accent: bookAccent, keys: keyCss }), curKey);
       const fn = pkg.chapters.flatMap((c: any) => c.blocks.filter((b: any) => b.fig).map((b: any) => ({ figure: b.fig, ...LayoutEngine.scoreFig(b.fig, m)[1] })));
       setFinal(fn); setReport([]); showTurns(LayoutEngine.turnReport(m));
       setRmsg(`${m.pages}쪽 (${st ? '계산·고정한 배치' : '기본 배치: 그림은 첫 인용 문단 뒤'})`); setOmsg('');
@@ -417,8 +422,9 @@ export function LayoutScreen() {
   }
 
   async function saveSettings() {
-    const row = { book_id: cur, template: tpl, size, theme, memo: tpl === '학습서' ? 'outer' : 'none', updated_by: uid, updated_at: new Date().toISOString() };
-    const { error } = await sb.from('book_layouts').upsert(row); setRmsg(error ? '저장 실패: ' + error.message : '설정을 저장했습니다.');
+    const row = { book_id: cur, template: tpl, size, theme, memo: tpl === '학습서' ? 'outer' : 'none', ...(hasKeyCol || keys.length ? { key_chapters: keys } : {}), updated_by: uid, updated_at: new Date().toISOString() };
+    const { error } = await sb.from('book_layouts').upsert(row);
+    setRmsg(error ? (/key_chapters/.test(error.message) ? '중요 장 설정을 저장하려면 DB에 key_chapters 열이 필요합니다(관리자에게 요청).' : '저장 실패: ' + error.message) : '설정을 저장했습니다.');
   }
 
   // ---------- 올리기 ----------
@@ -504,7 +510,7 @@ export function LayoutScreen() {
         <section className="card" aria-labelledby="p-h">
           <h2 id="p-h">원고와 그림</h2>
           <div className="note">
-            {pkg ? `패키지 v${pkgRow.version} · ${fmt(pkgRow.uploaded_at)} · ${pkg.chapters.map((c: any) => c.kind === 'part' ? (c.chap_label ? c.chap_label + ' ' : '') + c.title : c.chap_label ? c.chap_label + ' ' + c.title : c.kind !== undefined ? c.title : c.num + '장 ' + c.title).join(', ')} · 블록 ${nBlocks}개 · 그림 파일 ${have.length}/${want.length} (수정본 ${have.filter(f => images[f].variant === '수정본').length}, 원본 ${have.filter(f => images[f].variant === '원본').length})`
+            {pkg ? `패키지 v${pkgRow.version} · ${fmt(pkgRow.uploaded_at)} · ${pkg.chapters.filter((c: any) => c.kind !== 'front').map((c: any) => c.kind === 'part' ? (c.chap_label ? c.chap_label + ' ' : '') + c.title : c.chap_label ? c.chap_label + ' ' + c.title : c.kind !== undefined ? c.title : c.num + '장 ' + c.title).join(', ')} · 블록 ${nBlocks}개 · 그림 파일 ${have.length}/${want.length} (수정본 ${have.filter(f => images[f].variant === '수정본').length}, 원본 ${have.filter(f => images[f].variant === '원본').length})`
               : pkgRow === null && cur ? <>이 책은 조판 원고 패키지가 없습니다. 관리자가 <code>플랫폼도구/layout_package.py</code>로 만든 파일을 올려야 합니다.</> : ''}
           </div>
           <details>
@@ -568,6 +574,23 @@ export function LayoutScreen() {
             <label>그림 규칙</label><span className="note">같은 쪽 우선 → 같은 펼침면. 자리 ±4블록, 크기는 조금만 줄임(학습서 95·78mm, 일반 92·84mm), 절 제목은 넘지 않음</span>
             <label>넘김 자리</label><span className="note"><b>쪽 넘김(오른쪽 쪽 끝)을 그림 같은 쪽보다 앞세움</b>: 쪽 아래 소제목, 갈라진 상자·표·목록, 한 줄만 남은 문단, 끊긴 문장을 줄이도록 그림 자리·크기를 고름. 그림은 같은 펼침면까지만 양보</span>
           </div>
+          <fieldset>
+            <legend>중요 장(가장자리 색띠)</legend>
+            {!pkg ? <span className="note">패키지를 만든 뒤 고를 수 있습니다.</span> : <>
+              {(pkg.chapters || []).filter((c: any, i: number, a: any[]) => c.kind !== 'part' && (c.title || '').trim() && a.findIndex((d: any) => d.kind !== 'part' && (d.title || '').trim() === c.title.trim()) === i).map((c: any) => {
+                const t = c.title.trim(), k = keys.find(x => x.title.trim() === t);
+                return (
+                  <div className="row" key={c.id}>
+                    <label><input type="checkbox" checked={!!k} onChange={e => setKeys(e.target.checked ? [...keys, { title: t, band: t }] : keys.filter(x => x.title.trim() !== t))} /> {t}</label>
+                    {k && <><label className="note" htmlFor={'kb-' + c.id}>띠 글자</label>
+                      <input id={'kb-' + c.id} type="text" value={k.band} onChange={e => setKeys(keys.map(x => x === k ? { ...x, band: e.target.value } : x))} /></>}
+                  </div>
+                );
+              })}
+              {keyPlain && keyPlain.missing.length > 0 && <span className="note">못 찾음: {keyPlain.missing.join(', ')}</span>}
+              <span className="note">고른 장의 모든 쪽 바깥 가장자리에 연한 색띠와 세로 글자가 들어갑니다. '설정 저장'을 눌러야 남습니다.</span>
+            </>}
+          </fieldset>
           <div className="row">
             <button className="btn ghost" type="button" disabled={running} onClick={saveSettings}>설정 저장</button>
             <button className="btn" type="button" disabled={!ready || running} onClick={run}>그림 배치 계산</button>

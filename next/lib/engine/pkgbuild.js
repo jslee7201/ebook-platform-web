@@ -23,6 +23,12 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
 .book .part-open h1{margin-top:.4em}
 .book .fn{font-size:.82em;line-height:1.5;color:var(--muted);text-indent:0;margin:.3em 0}
 .book .figcap-missing{font-size:.85em;color:var(--muted);text-indent:0}`;
+  const FRONT_CSS = `
+.book .front-open{display:none}
+.book figure.fullpage{break-before:page;break-inside:avoid;margin:0;text-align:center}
+.book figure.fullpage img{display:block;margin:0 auto;width:100%;height:auto;object-fit:contain;max-height:calc(var(--pagedjs-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 8mm)}
+.book:not(.memo) figure.fullpage img{width:100%;height:auto;object-fit:contain;max-height:calc(var(--pagedjs-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 8mm)}
+.book figure#front-1{break-before:left}`;
   const EN_FONTS = '<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&family=Noto+Serif:wght@400;700&family=Noto+Sans+SC:wght@400;700&family=Noto+Serif+SC:wght@400;700&display=swap" rel="stylesheet">';
 
   // fig.no 'S2-F1' → 장 2, 본문 표기 '1' / 'S3-F2-4' → '2-4'
@@ -124,14 +130,26 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
       else if (typeof c.chapLabel === 'string') header = `<header class="chap-open" id="${esc(c.id)}" data-label="${esc(c.chapLabel)}"><div class="chap-no">${esc(c.chapLabel)}</div>${h1}</header>`;
       return { id: c.id, num: chNo, title, label: c.label || '', header, blocks: out, cite: {}, lost_chars: 0, citePrefix: `S${chNo}-F`, ...(split ? { kind: c.kind || null, chap_label: typeof c.chapLabel === 'string' ? c.chapLabel : null } : {}) };
     });
+    // 앞부분 전면 그림(앞-N): 제목 없는 장으로 첫 부 앞(부가 없으면 맨 앞)에
+    const frontFigs = (figures || []).map(f => ({ f, m: /^앞-(\d+)$/.exec(normNo(f.no)) })).filter(x => x.m).sort((a, b) => +a.m[1] - +b.m[1]).map(x => x.f);
+    const frontBlocks = [];
+    frontFigs.forEach(f => {
+      const fl = f.source_files || []; if (!fl.length) return;
+      const n = frontBlocks.length + 1;
+      frontBlocks.push({ tag: 'figure', html: `<figure class="fullpage" id="front-${n}">${fl.map(fn => `<img data-file="${esc(fn)}" src="" alt="앞부분 그림 ${n}"/>`).join('')}</figure>`, fig: null });
+    });
+    if (frontBlocks.length) {
+      const pi = outCh.findIndex(c => c.kind === 'part');
+      outCh.splice(pi < 0 ? 0 : pi, 0, { id: 'F0', num: 0, title: '', label: '', kind: 'front', header: '<header class="chap-open front-open" id="F0"></header>', blocks: frontBlocks, cite: {}, lost_chars: 0, citePrefix: 'S0-F' });
+    }
     const files = [...new Set(outCh.flatMap(c => c.blocks).flatMap(b => [...b.html.matchAll(/data-file="([^"]+)"/g)].map(m => m[1])))];
     return {
       format: 'ebook-layout-package/1', book_title: book.title, imprint: template.imprint, lang, layout: layout || template.layout,
       sizes: template.sizes, page_css: template.page_css,
-      css: template.css + (chapters.some(c => c.kind != null || c.chapLabel !== undefined || c.title != null) ? SPLIT_CSS : '') + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
+      css: template.css + (chapters.some(c => c.kind != null || c.chapLabel !== undefined || c.title != null) ? SPLIT_CSS : '') + (frontBlocks.length ? FRONT_CSS : '') + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
       cite: lang === 'en' ? { pattern: '(?:Figure|Fig\\.?)\\s*(\\d+(?:-\\d+)?)' } : null,
       chapters: outCh, figure_files: files,
-      unplaced_figures: (figures || []).filter(f => { if (foundNos.has(normNo(f.no))) return false; const p = figParts(f.no); return !(p && plainChNos.has(p.ch)); }).map(f => f.no),
+      unplaced_figures: (figures || []).filter(f => { if (foundNos.has(normNo(f.no)) || /^앞-\d+$/.test(normNo(f.no))) return false; const p = figParts(f.no); return !(p && plainChNos.has(p.ch)); }).map(f => f.no),
       built_from: 'site:structured_blocks', built_at: new Date().toISOString()
     };
   }
