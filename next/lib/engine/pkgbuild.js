@@ -8,6 +8,8 @@
   const EN_CSS = `
 html[lang=en]{--body-font:"Noto Serif","Noto Serif SC","Noto Serif KR",Georgia,serif;--head-font:"Noto Sans","Noto Sans SC","Noto Sans KR",sans-serif}
 html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow-wrap:break-word}
+.book p.dialog{font-family:var(--dialog-font,"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif)}
+html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
 .book ul.blist{margin:.4em 0 .8em;padding-left:1.4em}.book ul.blist li{margin:.2em 0}
 .book aside.textfig{break-inside:auto;font-size:.9em;white-space:normal}.book aside.textfig p{text-indent:0;margin:.25em 0}
 .book aside.video{display:grid;grid-template-columns:27mm 1fr;gap:4mm;align-items:center;break-inside:avoid}
@@ -19,24 +21,30 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
 .book .scene-break{text-align:center;text-indent:0;margin:1.2em 0;letter-spacing:.4em;color:var(--muted)}
 .book .part-open{text-align:center;padding-top:30%;break-before:page;break-after:page}
 .book .part-open h1{margin-top:.4em}
-.book .fn{font-size:.82em;line-height:1.5;color:var(--muted);text-indent:0;margin:.3em 0}`;
+.book .fn{font-size:.82em;line-height:1.5;color:var(--muted);text-indent:0;margin:.3em 0}
+.book .figcap-missing{font-size:.85em;color:var(--muted);text-indent:0}`;
   const EN_FONTS = '<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&family=Noto+Serif:wght@400;700&family=Noto+Sans+SC:wght@400;700&family=Noto+Serif+SC:wght@400;700&display=swap" rel="stylesheet">';
 
   // fig.no 'S2-F1' → 장 2, 본문 표기 '1' / 'S3-F2-4' → '2-4'
   const figParts = no => { const m = String(no).match(/^S(\d+)-F(.+)$/); return m ? { ch: +m[1], n: m[2] } : null; };
   const citeRe = lang => lang === 'en' ? /(?:Figure|Fig\.?)\s*(\d+(?:-\d+)?)/g : /그림\s*(\d+\.\d+)/g;
   const videoRe = /\bVideo\s*(\d+)\b/g;
+  // [그림 N-M] 설명 줄: lib/pdffigures.ts의 parseCaption·normNo와 같은 규칙(엔진은 lib ts를 import하지 않으므로 복제, 시험으로 맞춤)
+  const CAPTION_RE = /^\s*\[그림\s+(.+?)\]\s*(.*)$/;
+  const normNo = s => String(s).trim().replace(/[–—]/g, '-').replace(/\s+/g, ' ');
+  const parseCaption = text => { const m = CAPTION_RE.exec(String(text ?? '').split(/\r?\n/)[0]); if (!m) return null; const no = normNo(m[1]); return no ? { no, caption: m[2].trim() } : null; };
   const mmss = s => s == null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
   function build({ template, book, lang = 'en', chapters, figures, videos, qrBase, layout }) {
     const used = new Set();
+    const placedNos = new Set(), foundNos = new Set(), plainChNos = new Set();   // 설명 줄 자리에 놓인 그림 번호(정규화) / 장 안 나눈 장 번호
     const outCh = chapters.map((c, ci) => {
       const chNo = c.no ?? ci + 1;
       const head = c.blocks.find(b => b.type === 'h1');
       // 장 번호 표식(SECTION n)과 겹치는 제목 앞 'Section 1.' 'Section II:'는 화면에서만 뺌(원고는 그대로)
       const split = c.kind != null || c.chapLabel !== undefined || c.title != null;   // 장 나누기를 거친 장
       const title = c.title != null ? c.title : head ? head.text.replace(/^\s*Section\s+(?:\d+|[IVX]+)\s*[.:]\s*/i, '') : `Section ${chNo}`;
-      const figs = figures.filter(f => { const p = figParts(f.no); return p && p.ch === chNo; });
+      const figs = split ? [] : figures.filter(f => { const p = figParts(f.no); return p && p.ch === chNo; });   // 장을 나눈 장은 설명 줄 자리만
       const vids = videos.filter(v => (v.section || '').replace(/\D/g, '') === String(chNo));
       const placedF = new Set(), placedV = new Set();
       const out = [];
@@ -57,9 +65,28 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
         return { tag: 'figure', html: `<figure id="fig-${esc(f.no)}" class="wide">${body}<figcaption><b>${esc(label)}</b> ${esc(f.caption || '')}</figcaption></figure>`, fig: f.no };
       };
       const vidHtml = v => `<aside class="box video" role="note" id="vid-${esc(v.code)}"><img src="${esc(qrBase + v.code + '.png')}" alt="QR code for ${esc(v.label)}"/><div><div class="vt">${esc(v.label)}. ${esc(v.title)}</div><div>${esc(v.description || '')}</div><div class="vs">${v.duration_sec ? 'Running time ' + mmss(v.duration_sec) + ' · ' : ''}Scan the QR code to watch.</div></div></aside>`;
+      if (!split) plainChNos.add(chNo);
       for (const b of c.blocks) {
         if (b === head) continue;
         if (b.type === 'skip') continue;   // PDF 원고에서 뺀 줄
+        if (split && (b.type === 'para' || b.type === 'dialog' || b.type === 'label' || b.type === 'h2' || b.type === 'h3')) {   // [그림 N-M] 설명 줄 자리에 그림
+          const cap = parseCaption(b.text);
+          if (cap) {
+            flushList();
+            const f = figures.find(x => normNo(x.no) === cap.no), files = f && f.source_files || [];
+            // 배치되는 <figure>의 id는 옛 길과 같이 fig-{원래 번호}(layoutengine이 id.slice(4)로 fig를 찾음). 아래 sanitized id는 설명 없는 문단용
+            const fid = 'fig-' + cap.no.replace(/[^\p{L}\p{N}-]/gu, '_');
+            if (f) foundNos.add(cap.no);
+            if (files.length && !placedNos.has(cap.no)) {
+              const label = (lang === 'en' ? 'Figure ' : '그림 ') + cap.no, text = f.caption || cap.caption;
+              const imgs = files.map(fn => `<img data-file="${esc(fn)}" src="" alt="${esc(label + ' ' + text)}"/>`).join('');
+              const body = files.length > 1 ? `<div class="figgrid">${imgs}</div>` : imgs;
+              out.push({ tag: 'figure', html: `<figure id="fig-${esc(f.no)}" class="wide">${body}<figcaption><b>${esc(label)}</b> ${esc(text)}</figcaption></figure>`, fig: f.no });
+              placedNos.add(cap.no);
+            } else push('p', `<p class="figcap-missing" id="${esc(fid)}">${esc(b.text)}</p>`);
+            continue;
+          }
+        }
         if (split && b.type === 'label') {   // PDF 쪽 아래 각주: 기호만 있는 줄은 빼고 작은 글씨로
           const t = (b.text || '').trim(); if (/^[*†‡§¶\s]*$/.test(t)) continue;
           push('p', `<p class="fn" id="${esc(c.id)}-b${b.seq}">${esc(t)}</p>`); continue;
@@ -73,7 +100,7 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
         if (b.type === 'table') { const m = b.meta || {}; const head = m.head || [], rows = m.rows || [];
           push('div', `<div class="tbl-wrap"><table>${head.length ? `<thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>` : ''}<tbody>${rows.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`); continue; }
         const t = b.text || ''; if (!t.trim()) continue;
-        push('p', `<p id="${esc(c.id)}-b${b.seq}">${esc(t)}</p>`);
+        push('p', `<p${b.type === 'dialog' ? ' class="dialog"' : ''} id="${esc(c.id)}-b${b.seq}">${esc(t)}</p>`);
         // 이 문단이 처음 인용한 그림·영상을 바로 뒤에
         for (const m of t.matchAll(citeRe(lang))) {
           const f = figs.find(x => figParts(x.no).n === m[1]); if (!f || placedF.has(f.no)) continue;
@@ -103,7 +130,9 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
       sizes: template.sizes, page_css: template.page_css,
       css: template.css + (chapters.some(c => c.kind != null || c.chapLabel !== undefined || c.title != null) ? SPLIT_CSS : '') + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
       cite: lang === 'en' ? { pattern: '(?:Figure|Fig\\.?)\\s*(\\d+(?:-\\d+)?)' } : null,
-      chapters: outCh, figure_files: files, built_from: 'site:structured_blocks', built_at: new Date().toISOString()
+      chapters: outCh, figure_files: files,
+      unplaced_figures: (figures || []).filter(f => { if (foundNos.has(normNo(f.no))) return false; const p = figParts(f.no); return !(p && plainChNos.has(p.ch)); }).map(f => f.no),
+      built_from: 'site:structured_blocks', built_at: new Date().toISOString()
     };
   }
   const api = { build, figParts, version: '1.3' };

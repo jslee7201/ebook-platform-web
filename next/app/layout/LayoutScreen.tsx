@@ -10,7 +10,7 @@ import { PkgBuild as PB0 } from '@/lib/engine/pkgbuild';
 import { BOOK_KINDS, defaultsFor, POD_DEFAULTS, type OutputKind } from '@/lib/profiles';
 import { inkOf, type Ink } from '@/lib/ink';
 import { applyInk, figureRisks, type FigureRisk, type InkResult } from '@/lib/inkdom';
-import { decorate, essayPkg, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS } from '@/lib/output';
+import { decorate, themePkg, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS } from '@/lib/output';
 import { collectHeadings, countFrontPages, type BookInfo, type Heading } from '@/lib/frontmatter';
 import { padPages, spineMm, coverGeometry } from '@/lib/pod';
 import { buildCoverHtml, ebookCoverHtml, type CoverInfo } from '@/lib/cover';
@@ -297,7 +297,7 @@ export function LayoutScreen() {
     const nfig = pkg.chapters.reduce((s: number, c: any) => s + c.blocks.filter((b: any) => b.fig).length, 0), t0 = Date.now(); const done = new Set<string>();
     try {
       dropRisks();
-      const r = await LayoutEngine.optimize(essayPkg(pkg, theme, bookAccent), opts(), frRef.current, (p: any) => {
+      const r = await LayoutEngine.optimize(themePkg(pkg, theme, bookAccent), opts(), frRef.current, (p: any) => {
         done.add(p.figure); setBar(Math.min(100, Math.round(done.size / nfig * 100)));
         setRmsg(`그림 ${p.figure} 배치 시험 중 · 쪽 나누기 ${p.trials}회 · ${Math.round((Date.now() - t0) / 1000)}초`);
       }, pins);
@@ -477,7 +477,7 @@ export function LayoutScreen() {
       if (error) throw error;
       await loadAll(cur);
       const nPart = chapters.filter(c => c.kind === 'part').length;
-      setPbmsg(`만들었습니다: 장 ${p.chapters.length}개(부 ${nPart}개) · 블록 ${nBlocks}개 · 이미지 그림 ${nFig}개 · 그림 파일 ${p.figure_files.length}개. 그림 파일이 모자라면 '그림 원본 검수'에서 원본을 올리세요.`);
+      setPbmsg(`만들었습니다: 장 ${p.chapters.length}개(부 ${nPart}개) · 블록 ${nBlocks}개 · 이미지 그림 ${nFig}개 · 그림 파일 ${p.figure_files.length}개${(p.unplaced_figures || []).length ? ` · 자리를 못 찾은 그림 ${p.unplaced_figures.length}개: ${p.unplaced_figures.join(', ')}` : ''}. 그림 파일이 모자라면 '그림 원본 검수'에서 원본을 올리세요.`);
     } catch (e: any) { setPbmsg('만들지 못했습니다: ' + (e.message || e)); }
   }
 

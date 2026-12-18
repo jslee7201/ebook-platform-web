@@ -174,7 +174,7 @@ export function Guides() {
   function check() { const rules = activeRules(); if (!rules) return setCres('이 책에 잠긴 기준 가이드가 없습니다.'); showViol(runRules(ctext, rules)); }
   async function pickMs(id: string) {
     setCms(id); if (!id) return; const rules = activeRules(); if (!rules) return setCres('이 책에 잠긴 기준 가이드가 없습니다.');
-    const { data } = await sb.from('structured_blocks').select('text,type').eq('manuscript_id', id).in('type', ['para', 'list', 'heading', 'caption']).order('seq');
+    const { data } = await sb.from('structured_blocks').select('text,type').eq('manuscript_id', id).in('type', ['para', 'list', 'heading', 'caption', 'dialog']).order('seq');
     const text = (data || []).map(b => b.text).join('\n'); setCtext(text.slice(0, 20000)); showViol(runRules(text, rules));
   }
 

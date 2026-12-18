@@ -121,3 +121,109 @@ test('부만 있는 PDF: 부 번호표가 이어지고 남은 글은 제목 없�
   assert.equal(ch[2].chapLabel, null);
   assert.deepEqual(ch[2].blocks.map(b => b.text), ['글', '글2']);
 });
+
+// --- [그림 N-M] 설명 줄 자리 그림 ---
+import { parseCaption, normNo } from '../lib/pdffigures.ts';
+const buildF = (chapters: unknown[], figures: unknown[], lang = 'ko') =>
+  PkgBuild.build({ template: tpl, book: { title: 'T' }, lang, chapters, figures, videos: [], qrBase: '' } as never);
+const splitCh = (blocks: unknown[]) => [{ id: 'S1', no: 1, kind: null, chapLabel: '1장', title: '가', blocks }];
+
+test('장 나눈 PDF 장: 설명 줄 자리에 그림, 설명 문단은 내지 않음', () => {
+  const pk = buildF(splitCh([B(1, 'para', '앞'), B(2, 'para', '[그림 1-1] 설명')]),
+    [{ no: '1-1', caption: '설명', source_files: ['PDF-1-1-1.jpg'] }]);
+  const html = pk.chapters[0].blocks.map((b: { html: string }) => b.html).join('');
+  assert.match(html, /<figure id="fig-1-1"/);
+  assert.match(html, /그림 1-1/);
+  assert.match(html, /data-file="PDF-1-1-1.jpg"/);
+  assert.doesNotMatch(html, /<p id="S1-b2">/);
+  assert.deepEqual(pk.figure_files, ['PDF-1-1-1.jpg']);
+  assert.deepEqual(pk.unplaced_figures, []);
+});
+
+test('장 나눈 장: 줄표 번호·영어 라벨·그림 없음은 figcap-missing, 놓이지 않은 그림은 unplaced_figures', () => {
+  const pk = buildF(splitCh([B(1, 'para', '[그림 1–2] 선 도표')]),
+    [{ no: '9-9', caption: 'x', source_files: ['a.jpg'] }]);
+  assert.match(pk.chapters[0].blocks[0].html, /<p class="figcap-missing" id="fig-1-2">\[그림 1–2\] 선 도표<\/p>/);
+  assert.deepEqual(pk.unplaced_figures, ['9-9']);
+  const en = buildF(splitCh([B(1, 'label', '[그림 연구 이야기 2-1] y')]),
+    [{ no: '연구 이야기 2-1', caption: 'y', source_files: ['b.jpg'] }], 'en');
+  assert.match(en.chapters[0].blocks[0].html, /<figure id="fig-연구 이야기 2-1"/);
+  assert.match(en.chapters[0].blocks[0].html, /<b>Figure 연구 이야기 2-1<\/b>/);
+});
+
+test('장 나눈 장: 놓인 그림 id는 fig-원래번호(엔진 id.slice(4)와 맞음), 설명 없는 문단은 sanitized id', () => {
+  const pk = buildF(splitCh([B(1, 'para', '[그림 연구 이야기 2-1] y'), B(2, 'para', '[그림 연구 이야기 3-1] z')]),
+    [{ no: '연구 이야기 2-1', caption: 'y', source_files: ['b.jpg'] }]);
+  const bl = pk.chapters[0].blocks.map((b: { html: string }) => b.html);
+  const m = bl[0].match(/<figure id="([^"]+)"/);
+  assert.equal(m[1], 'fig-연구 이야기 2-1');
+  assert.equal(m[1].slice(4), '연구 이야기 2-1');
+  assert.match(bl[1], /<p class="figcap-missing" id="fig-연구_이야기_3-1">/);
+});
+
+test('옛 장(나누지 않음): S1-F1 그림은 지금처럼 인용 자리에, unplaced 비어 있음', () => {
+  const pk = buildF([{ id: 'S1', no: 1, blocks: [B(1, 'h1', 't'), B(2, 'para', '그림 1.1 참고'), B(3, 'para', '[그림 1-1] 그대로')] }],
+    [{ no: 'S1-F1.1', caption: 'c', source_files: ['f.jpg'] }]);
+  const bl = pk.chapters[0].blocks.map((b: { html: string }) => b.html);
+  assert.match(bl[1], /<figure id="fig-S1-F1.1"/);
+  assert.match(bl[1], /<b>그림 1.1<\/b>/);
+  assert.match(bl[2], /<p id="S1-b3">\[그림 1-1\] 그대로<\/p>/);
+  assert.deepEqual(pk.unplaced_figures, []);
+});
+
+test('엔진과 lib의 설명 줄 해석이 같다', () => {
+  for (const t of ['[그림 1–2] x', '[그림 연구 이야기 2-1] y', '[그림  3 — 4 ] z', '그림 1-1', '[그림 ] q']) {
+    const lib = parseCaption(t);
+    const pk = buildF(splitCh([B(1, 'para', t)]), [{ no: lib ? lib.no : 'none', caption: 'CAP', source_files: ['q.jpg'] }]);
+    const html = pk.chapters[0].blocks.map((b: { html: string }) => b.html).join('');
+    if (lib) { assert.match(html, /<figure /); assert.equal(pk.unplaced_figures.length, 0); assert.ok(normNo(lib.no) === lib.no); }
+    else assert.doesNotMatch(html, /<figure /);
+  }
+});
+
+test('장 나눈 장: S1-F1.1 그림은 인용 배치·장 끝 몰아넣기 없이 unplaced', () => {
+  const pk = buildF(splitCh([B(1, 'para', '그림 1.1 참고')]), [{ no: 'S1-F1.1', caption: 'c', source_files: ['f.jpg'] }]);
+  assert.doesNotMatch(pk.chapters[0].blocks.map((b: { html: string }) => b.html).join(''), /<figure/);
+  assert.deepEqual(pk.unplaced_figures, ['S1-F1.1']);
+});
+
+test('장 나눈 장: 파일 없는 그림은 figcap-missing이고 unplaced 아님, 중복 설명은 처음만 그림', () => {
+  const nofile = buildF(splitCh([B(1, 'para', '[그림 2-1] a')]), [{ no: '2-1', caption: 'a', source_files: [] }]);
+  assert.match(nofile.chapters[0].blocks[0].html, /figcap-missing/);
+  assert.deepEqual(nofile.unplaced_figures, []);
+  const dup = buildF(splitCh([B(1, 'para', '[그림 3-1] a'), B(2, 'para', '[그림 3-1] a')]), [{ no: '3-1', caption: 'a', source_files: ['d.jpg'] }]);
+  assert.match(dup.chapters[0].blocks[0].html, /<figure/);
+  assert.match(dup.chapters[0].blocks[1].html, /figcap-missing/);
+  assert.deepEqual(dup.unplaced_figures, []);
+});
+
+test('장 나눈 장: h2 설명 줄은 배치, skip 줄은 무시, 파일 둘이면 figgrid', () => {
+  const pk = buildF(splitCh([B(1, 'h2', '[그림 4-1] a'), B(2, 'skip', '[그림 4-2] b')]),
+    [{ no: '4-1', caption: 'a', source_files: ['x.jpg', 'y.jpg'] }, { no: '4-2', caption: 'b', source_files: ['z.jpg'] }]);
+  const html = pk.chapters[0].blocks.map((b: { html: string }) => b.html).join('');
+  assert.match(html, /<div class="figgrid">/);
+  assert.doesNotMatch(html, /z\.jpg/);
+  assert.deepEqual(pk.unplaced_figures, ['4-2']);
+});
+
+test('대화 블록: <p class="dialog">로 나오고 본문은 class 없음, 인용 그림은 그 문단 바로 뒤', () => {
+  const pk = buildF([{ id: 'S1', no: 1, blocks: [B(1, 'h1', '제목'), B(2, 'dialog', '“과거력은? 그림 1.1 보세요.”'), B(3, 'para', '본문')] }],
+    [{ no: 'S1-F1.1', caption: 'c', source_files: ['f.jpg'] }]);
+  const bl = pk.chapters[0].blocks.map((b: { html: string }) => b.html);
+  const html = bl.join('');
+  assert.equal((html.match(/<p class="dialog" id="/g) || []).length, 1);
+  assert.match(html, /<p id="S1-b3">본문<\/p>/);
+  const i = bl.findIndex((h: string) => h.startsWith('<p class="dialog" id="'));
+  assert.match(bl[i + 1], /<figure id="fig-S1-F1.1"/);
+  assert.match(bl[i + 2], /<p id="S1-b3">/);
+});
+
+test('대화 블록: 대화용 CSS 두 줄이 패키지 css에 있고, 대화 없으면 블록 HTML은 para와 같음', () => {
+  const pk = buildF([{ id: 'S1', no: 1, blocks: [B(1, 'h1', '제목'), B(2, 'dialog', '“네”')] }], [], 'en');
+  assert.ok(pk.css.includes('.book p.dialog{font-family:var(--dialog-font,"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif)}'));
+  assert.ok(pk.css.includes('html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}'));
+  const ko = buildF([{ id: 'S1', no: 1, blocks: [B(1, 'h1', '제목'), B(2, 'dialog', '“네”')] }], []);
+  assert.ok(ko.css.includes('.book p.dialog{'));
+  const a = buildF([{ id: 'S1', no: 1, blocks: [B(1, 'h1', '제목'), B(2, 'para', '“네”')] }], []);
+  assert.match(a.chapters[0].blocks[0].html, /^<p id="S1-b2">/);
+});
