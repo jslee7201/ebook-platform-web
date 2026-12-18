@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decorate, ESSAY_CSS, essayPkg, themePkg, HEALTH_CSS, HEALTH_FONT_LINK, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS } from '../lib/output.ts';
+import { decorate, ESSAY_CSS, essayPkg, themePkg, HEALTH_CSS, HEALTH_FONT_LINK, buildOutputHtml, layoutKey, matchKeyChapters, keyBandCss, printSummary, OUTPUT_POST_CSS } from '../lib/output.ts';
 
 const sample = '<!doctype html><html data-theme="medical"><head><style>a{}</style></head><body></body></html>';
 test('non-essay unchanged', () => { for (const t of ['medical', 'classic', 'modern']) assert.equal(decorate(sample, { theme: t }), sample); });
@@ -126,4 +126,43 @@ test('건강 테마: 괄호 안에 쉼표 없음(Paged.js가 선택자를 쉼표
   for (const ch of HEALTH_CSS.replace(/url\("[^"]*"\)/g, '')) {
     if (ch === '(') depth++; else if (ch === ')') depth--; else if (ch === ',' && depth > 0) assert.fail('괄호 안 쉼표');
   }
+});
+
+test('matchKeyChapters: 제목으로 찾고 부는 뺌', () => {
+  const ch = [{ id: 'P1', title: '3S 그리고 119', kind: 'part' }, { id: 'S6', title: '3S 그리고 119', kind: null }, { id: 'S7', title: '응급실' }];
+  assert.deepEqual(matchKeyChapters(ch, [{ title: ' 3S 그리고 119 ', band: '3S·119' }]), { hits: [{ id: 'S6', band: '3S·119' }], missing: [] });
+});
+test('matchKeyChapters: 같은 제목 둘 다', () => {
+  const ch = [{ id: 'S1', title: 'A' }, { id: 'S2', title: 'A' }];
+  assert.deepEqual(matchKeyChapters(ch, [{ title: 'A', band: 'a' }]).hits.map(h => h.id), ['S1', 'S2']);
+});
+test('matchKeyChapters: 못 찾음', () => {
+  assert.deepEqual(matchKeyChapters([{ id: 'S1', title: 'A' }], [{ title: 'B', band: 'b' }]), { hits: [], missing: ['B'] });
+});
+test('keyBandCss: 이름 있는 쪽과 띠', () => {
+  const css = keyBandCss([{ id: 'S6', band: '3S 그리고 119' }]);
+  assert.ok(css.includes('article.chapter:has(> header#S6){page:kc-S6}'));
+  assert.ok(css.includes('.pagedjs_kc-S6_page.pagedjs_right_page'));
+  assert.ok(css.includes('.pagedjs_kc-S6_page.pagedjs_left_page'));
+  assert.ok(css.includes('content:"3S 그리고 119"'));
+  assert.ok(css.includes('width:calc(8mm + var(--pagedjs-bleed-right, 0mm))'));
+  assert.ok(css.includes('writing-mode:vertical-rl') && css.includes('print-color-adjust:exact'));
+  assert.equal(keyBandCss([]), '');
+});
+test('keyBandCss: 띠 글자 따옴표·역슬래시 이스케이프', () => {
+  const css = keyBandCss([{ id: 'S1', band: 'a"b\\c\nd' }]);
+  assert.ok(css.includes('content:"a\\"b\\\\c d"'));
+});
+test('keyBandCss: 괄호 안에 쉼표 없음', () => {
+  // 선택자만 검사(선언의 var(--x, 0mm) 쉼표는 Paged.js가 자르지 않음)
+  const css = keyBandCss([{ id: 'S1', band: 'x, y' }, { id: 'S2', band: 'z' }]).split('}').map(r => r.split('{')[0]).join('\n');
+  let d = 0; for (const c of css) { if (c === '(') d++; else if (c === ')') d--; else if (c === ',' && d > 0) assert.fail('괄호 안 쉼표'); }
+});
+test('decorate·themePkg: keys를 모든 테마에 덧붙이고, 없으면 그대로', () => {
+  const html = '<head><style>a{}</style></head>';
+  assert.equal(decorate(html, { theme: 'medical' }), html);
+  assert.ok(decorate(html, { theme: 'medical', keys: 'K{}' }).includes('a{}K{}</style>'));
+  assert.ok(decorate(html, { theme: 'health', keys: 'K{}' }).indexOf('K{}') > decorate(html, { theme: 'health', keys: 'K{}' }).indexOf('html[data-theme=health]'));
+  assert.equal(themePkg({ css: 'a{}' }, 'medical', undefined, 'K{}').css, 'a{}K{}');
+  assert.deepEqual(themePkg({ css: 'a{}' }, 'medical'), { css: 'a{}' });
 });

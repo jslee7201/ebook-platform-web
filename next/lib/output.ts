@@ -69,22 +69,57 @@ export const HEALTH_CSS =
   `${H} .book h2{font-family:"Jua","Noto Sans KR",sans-serif;font-weight:400;border:0;border-left:0;padding-left:0;display:flex;align-items:center;gap:.4em}` +
   `${H} .book h2::before{content:'';flex:none;width:1.15em;height:1.15em;background:var(--accent2);-webkit-mask:${BRAIN_URL} center/contain no-repeat;mask:${BRAIN_URL} center/contain no-repeat}`;
 
-/** 테마가 essay·health면 </style> 앞에 그 테마 CSS(health는 head 안 <style> 앞에 글꼴 link도)를 넣고, 아니면 입력을 그대로 돌려줌 */
-export function decorate(html: string, o: { theme: string; accent?: string }): string {
-  if (o.theme !== 'essay' && o.theme !== 'health') return html;
+// ---------- 중요 장 가장자리 색띠 ----------
+export type KeyChapter = { title: string; band: string };
+
+/** 설정의 제목으로 패키지 장을 찾음. 부(kind==='part')는 제외, 앞뒤 공백을 뺀 제목이 같으면 일치(같은 제목 여러 장 모두). 못 찾은 제목은 missing */
+export function matchKeyChapters(chapters: { id: string; title: string; kind?: string | null }[], keys: KeyChapter[]): { hits: { id: string; band: string }[]; missing: string[] } {
+  const hits: { id: string; band: string }[] = [], missing: string[] = [];
+  for (const k of keys) {
+    const t = (k.title || '').trim();
+    const f = chapters.filter(c => c.kind !== 'part' && (c.title || '').trim() === t);
+    if (!f.length) missing.push(k.title);
+    for (const c of f) hits.push({ id: c.id, band: k.band });
+  }
+  return { hits, missing };
+}
+
+const cssStr = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ');
+
+/** 중요 장의 모든 쪽 바깥 가장자리 색띠 CSS(Paged.js 이름 있는 쪽 kc-<장 id>). 선택자에 쉼표를 쓰지 않음 */
+export function keyBandCss(hits: { id: string; band: string }[]): string {
+  return hits.map(({ id, band }) => {
+    const pg = `.pagedjs_kc-${id}_page`;
+    const side = (cls: string, edge: 'right' | 'left') =>
+      `${pg}.pagedjs_${cls}_page .pagedjs_sheet{position:relative}` +
+      `${pg}.pagedjs_${cls}_page .pagedjs_sheet::after{content:"${cssStr(band)}";position:absolute;top:0;bottom:0;${edge}:0;` +
+      `width:calc(8mm + var(--pagedjs-bleed-${edge}, 0mm));padding-${edge}:var(--pagedjs-bleed-${edge}, 0mm);box-sizing:border-box;` +
+      `display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;text-align:center;` +
+      `background:var(--quote-bg);color:var(--accent);font-size:9pt;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact}`;
+    return `article.chapter:has(> header#${id}){page:kc-${id}}` + side('right', 'right') + side('left', 'left');
+  }).join('');
+}
+
+/** 테마가 essay·health면 </style> 앞에 그 테마 CSS(health는 head 안 <style> 앞에 글꼴 link도)를 넣고, keys(색띠 CSS)가 있으면 모든 테마에서 그 뒤에 덧붙임. 둘 다 없으면 입력 그대로 */
+export function decorate(html: string, o: { theme: string; accent?: string; keys?: string }): string {
+  const themed = o.theme === 'essay' || o.theme === 'health';
+  if (!themed && !o.keys) return html;
   const i = html.indexOf('</style>');
   if (i < 0) return html;
-  if (o.theme === 'essay') return html.slice(0, i) + essayCss(o.accent) + html.slice(i);
-  const out = html.slice(0, i) + HEALTH_CSS + html.slice(i);
+  const k = o.keys || '';
+  if (o.theme === 'essay') return html.slice(0, i) + essayCss(o.accent) + k + html.slice(i);
+  if (!themed) return html.slice(0, i) + k + html.slice(i);
+  const out = html.slice(0, i) + HEALTH_CSS + k + html.slice(i);
   const j = out.indexOf('<style');
   return j < 0 ? out : out.slice(0, j) + HEALTH_FONT_LINK + out.slice(j);
 }
 
 /** optimize(엔진 안에서 buildHtml을 부름)용: essay·health면 css(와 health는 font_link)를 덧붙인 사본, 아니면 같은 pkg 그대로 */
-export function themePkg<T extends { css: string; font_link?: string }>(pkg: T, theme: string, accent?: string): T {
-  if (theme === 'essay') return { ...pkg, css: pkg.css + essayCss(accent) };
-  if (theme === 'health') return { ...pkg, css: pkg.css + HEALTH_CSS, font_link: (pkg.font_link || '') + HEALTH_FONT_LINK };
-  return pkg;
+export function themePkg<T extends { css: string; font_link?: string }>(pkg: T, theme: string, accent?: string, keys?: string): T {
+  const k = keys || '';
+  if (theme === 'essay') return { ...pkg, css: pkg.css + essayCss(accent) + k };
+  if (theme === 'health') return { ...pkg, css: pkg.css + HEALTH_CSS + k, font_link: (pkg.font_link || '') + HEALTH_FONT_LINK };
+  return k ? { ...pkg, css: pkg.css + k } : pkg;
 }
 export const essayPkg = themePkg;
 
@@ -165,11 +200,12 @@ const stable = (v: unknown): string => {
 };
 
 /** 미리보기를 그린 조건(템플릿·판형·디자인·고정·패키지 판·책). 다르면 그린 결과(쪽수·목차 쪽 번호)를 쓰지 않음 */
-export function layoutKey(s: { tpl: string; size: string; theme: string; pins: object; pkgVersion: number | null; bookId: string | null; accent?: string; inks?: number; spot?: string }): string {
+export function layoutKey(s: { tpl: string; size: string; theme: string; pins: object; pkgVersion: number | null; bookId: string | null; accent?: string; inks?: number; spot?: string; keys?: { title: string; band: string }[] }): string {
   // 포인트 색은 있을 때만, 도수는 1·2도일 때만(2도면 별색도) 키에 넣음 → 없거나 4도면 이전 키와 같음
-  const { accent, inks, spot, ...rest } = s;
+  const { accent, inks, spot, keys, ...rest } = s;
   const k: Record<string, unknown> = { ...rest };
   if (accent !== undefined) k.accent = accent;
+  if (keys && keys.length) k.keys = keys;
   if (inks === 1 || inks === 2) { k.inks = inks; if (inks === 2 && spot !== undefined) k.spot = spot; }
   return stable(k);
 }
