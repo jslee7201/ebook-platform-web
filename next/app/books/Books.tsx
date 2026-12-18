@@ -29,7 +29,7 @@ const COLOPHON: [string, string][] = [
 const KIND_NAME = Object.fromEntries(BOOK_KINDS.map(k => [k.key, k.name]));
 const TEMPLATE_NAME: Record<string, string> = { print: '인쇄용(POD)', ebook: 'PDF e-book', cover: '표지 펼침면' };
 const SIZE_NAME: Record<string, string> = { b5: '4×6배판', shin: '신국판', a4: 'A4', crown: '크라운판' };
-const THEME_NAME: Record<string, string> = { medical: '메디컬', classic: '클래식', modern: '모던', health: '건강', essay: '에세이' };
+const THEME_NAME: Record<string, string> = { medical: '메디컬', classic: '클래식', modern: '모던', health: '건강실용서', essay: '에세이' };
 
 const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 const EMPTY: Form = {

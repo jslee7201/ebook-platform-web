@@ -37,7 +37,7 @@ const SZ: Record<string, string> = { '': '원래 크기', fs1: '95mm', fs2: '78m
 const LayoutEngine: any = LE0;
 const PkgBuild: any = PB0;
 const KIND_NAME: Record<string, string> = Object.fromEntries(BOOK_KINDS.map(k => [k.key, k.name]));
-const THEME_NAME: Record<string, string> = { medical: '메디컬', classic: '클래식', modern: '모던', health: '헬스', essay: '에세이' };
+const THEME_NAME: Record<string, string> = { medical: '메디컬', classic: '클래식', modern: '모던', health: '건강실용서', essay: '에세이' };
 const COVER_NEED = '먼저 인쇄용 출력을 만들어 쪽수를 정해 주세요';
 const SPINE_NOTE = '책등이 6mm 미만이라 책등 글자를 넣지 않았습니다';
 const MONO_NOTE = '흑백 인쇄 설정 — 표지는 보통 컬러이니 인쇄소와 확인';
@@ -559,7 +559,7 @@ export function LayoutScreen() {
               {pkg ? Object.entries(pkg.sizes).map(([k, v]: [string, any]) => <option key={k} value={k}>{v.label}</option>) : <option value="b5">4×6배판</option>}
             </select>
             <label htmlFor="theme">디자인</label>
-            <select id="theme" value={theme} onChange={e => setTheme(e.target.value)}><option value="medical">메디컬</option><option value="classic">클래식</option><option value="modern">모던</option><option value="health">헬스</option><option value="essay">에세이</option></select>
+            <select id="theme" value={theme} onChange={e => setTheme(e.target.value)}><option value="medical">메디컬</option><option value="classic">클래식</option><option value="modern">모던</option><option value="health">건강실용서</option><option value="essay">에세이</option></select>
             <label htmlFor="inks">도수</label>
             <span className="row" style={{ gap: 8 }}>
               <select id="inks" value={inkSel} onChange={e => setInkPick({ book: cur, v: e.target.value })}>
