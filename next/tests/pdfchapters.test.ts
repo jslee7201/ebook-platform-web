@@ -227,3 +227,45 @@ test('대화 블록: 대화용 CSS 두 줄이 패키지 css에 있고, 대화 �
   const a = buildF([{ id: 'S1', no: 1, blocks: [B(1, 'h1', '제목'), B(2, 'para', '“네”')] }], []);
   assert.match(a.chapters[0].blocks[0].html, /^<p id="S1-b2">/);
 });
+
+const fr = (no: string, files: string[]) => ({ no, caption: '', source_files: files });
+const frontCh = () => [
+  { id: 'S1', no: 1, kind: null, chapLabel: null, title: '프롤로그', blocks: [B(1, 'para', '글')] },
+  { id: 'P1', no: 2, kind: 'part', chapLabel: '1부', title: '원인', blocks: [] },
+  { id: 'S2', no: 3, kind: null, chapLabel: '1장', title: '가', blocks: [B(1, 'para', '글')] },
+];
+
+test('앞부분 그림: 첫 부 앞에 번호 순서로', () => {
+  const p = buildF(frontCh(), [fr('앞-2', ['b.png']), fr('앞-1', ['a.png'])]);
+  assert.deepEqual(p.chapters.map((c: { id: string }) => c.id), ['S1', 'F0', 'P1', 'S2']);
+  const f0 = p.chapters[1];
+  assert.equal(f0.blocks.length, 2);
+  assert.match(f0.blocks[0].html, /data-file="a\.png"/);
+  assert.match(f0.blocks[1].html, /data-file="b\.png"/);
+  assert.match(f0.blocks[0].html, /id="front-1"/);
+  assert.ok(f0.blocks.every((b: { fig: unknown }) => b.fig === null));
+  assert.ok(p.figure_files.includes('a.png') && p.figure_files.includes('b.png'));
+  assert.ok(!p.unplaced_figures.includes('앞-1') && !p.unplaced_figures.includes('앞-2'));
+  assert.ok(p.css.includes('figure.fullpage'));
+  assert.ok(!/\([^)]*,[^)]*\)\s*\{/.test(p.css.split('figure.fullpage')[1] || ''));
+});
+
+test('앞부분 그림: 부 없으면 맨 앞', () => {
+  const p = buildF(splitCh([B(1, 'para', '글')]), [fr('앞-1', ['a.png'])]);
+  assert.equal(p.chapters[0].id, 'F0');
+});
+
+test('앞부분 그림: 파일 없는 것은 뺌', () => {
+  const p = buildF(frontCh(), [fr('앞-1', []), fr('앞-2', ['b.png'])]);
+  const f0 = p.chapters.find((c: { id: string }) => c.id === 'F0');
+  assert.equal(f0.blocks.length, 1);
+  assert.match(f0.blocks[0].html, /b\.png/);
+  const none = buildF(frontCh(), [fr('앞-1', [])]);
+  assert.ok(!none.chapters.some((c: { id: string }) => c.id === 'F0'));
+});
+
+test('앞부분 그림이 없으면 패키지 그대로', () => {
+  const p = buildF(frontCh(), []);
+  assert.ok(!p.chapters.some((c: { id: string }) => c.id === 'F0'));
+  assert.ok(!p.css.includes('figure.fullpage'));
+});
