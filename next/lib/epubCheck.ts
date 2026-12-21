@@ -1,6 +1,6 @@
 // EPUB 자체 점검(앱 안에서 바로)과 압축. EPUBCheck 같은 외부 도구를 대신하진 않고, 흔한 실수만 잡음
 import JSZip from 'jszip';
-import type { EpubFiles } from './epub.ts';
+import { unesc, type EpubFiles } from './epub.ts';
 
 export type CheckItem = { name: string; ok: boolean; level: 'error' | 'warn'; detail?: string };
 
@@ -8,7 +8,6 @@ const MAX_BYTES = 100 * 1024 * 1024;
 const enc = new TextEncoder();
 const str = (d: string | Uint8Array) => typeof d === 'string' ? d : new TextDecoder().decode(d);
 const size = (d: string | Uint8Array) => typeof d === 'string' ? enc.encode(d).length : d.length;
-const unesc = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|apos);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'" }[e as string] as string));
 const isXmlLike = (p: string) => /\.(xhtml|opf|ncx)$/.test(p) || p === 'META-INF/container.xml';
 const list = (xs: string[], max = 8) => xs.slice(0, max).join(', ') + (xs.length > max ? ` 외 ${xs.length - max}개` : '');
 
@@ -127,6 +126,27 @@ export function checkEpub(files: EpubFiles, o: { missingImages: string[]; isXml:
 
   // 13. 그림 형식
   add('그림 형식', manifest.filter(m => m.type === 'application/octet-stream').map(m => m.href), 'error');
+
+  // 14. 원격 자원 (EPUBCheck RSC-006): 그림·동영상·CSS를 바깥 주소에서 불러오면 안 됨. 바깥 링크(<a href>)는 괜찮음
+  const remoteBad: string[] = [];
+  for (const f of xhtmls) {
+    const s = str(f.data);
+    if (/\s(?:src|data|poster)="(?:https?:)?\/\//i.test(s) || /<link\b[^>]*\shref="(?:https?:)?\/\//i.test(s)) remoteBad.push(f.path.replace(/^OEBPS\//, ''));
+  }
+  for (const f of files.filter(x => x.path.endsWith('.css'))) {
+    const s = str(f.data);
+    if (/url\(\s*['"]?\s*(?:https?:)?\/\//i.test(s) || /@import\b/i.test(s)) remoteBad.push(f.path.replace(/^OEBPS\//, ''));
+  }
+  add('원격 자원', remoteBad, 'error');
+
+  // 15. 중복 id: 한 파일 안에서 id는 하나씩
+  const dupBad: string[] = [];
+  for (const f of xhtmls) {
+    const seen = new Set<string>(), dup = new Set<string>();
+    for (const m of str(f.data).matchAll(/\sid="([^"]*)"/g)) { if (seen.has(m[1])) dup.add(m[1]); seen.add(m[1]); }
+    for (const id of dup) dupBad.push(`${f.path.replace(/^OEBPS\//, '')} (#${id})`);
+  }
+  add('중복 id', dupBad, 'error');
 
   return items;
 }

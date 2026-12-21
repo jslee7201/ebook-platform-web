@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildEpub, epubCss, uuidFromId, imageNames, mediaType, type EpubFiles } from '../lib/epub.ts';
+import { buildEpub, epubCss, uuidFromId, imageNames, mediaType, unesc, type EpubFiles } from '../lib/epub.ts';
 import { epubFixture } from './epubFixture.ts';
 
 const get = (fs: EpubFiles, p: string) => { const f = fs.find(x => x.path === p); assert.ok(f, `파일 없음: ${p}`); return String(f.data); };
@@ -68,8 +68,11 @@ test('manifest·spine', async () => {
   assert.match(opf, /<item [^>]*href="nav\.xhtml"[^>]*properties="nav"/);
   const idToHref = new Map([...opf.matchAll(/<item id="([^"]+)" href="([^"]+)"/g)].map(m => [m[1], m[2]]));
   const spine = [...opf.matchAll(/<itemref idref="([^"]+)"/g)].map(m => idToHref.get(m[1]));
-  assert.deepEqual(spine, ['cover.xhtml', 'front.xhtml', 'text/front-fig.xhtml', 'text/c1.xhtml', 'text/c2.xhtml', 'text/c3.xhtml', 'text/c4.xhtml', 'text/c5.xhtml']);
+  assert.deepEqual(spine, ['cover.xhtml', 'nav.xhtml', 'front.xhtml', 'text/front-fig.xhtml', 'text/c1.xhtml', 'text/c2.xhtml', 'text/c3.xhtml', 'text/c4.xhtml', 'text/c5.xhtml']);
   assert.ok(opf.includes('<spine toc="ncx">'));
+  assert.ok(opf.includes('<itemref idref="nav" linear="no"/>'));   // 바로 가기의 차례 링크가 spine 안 파일을 가리키게
+  const noCover = get(await build({ cover: null }), 'OEBPS/package.opf');
+  assert.match(noCover, /<spine toc="ncx">\s*<itemref idref="nav" linear="no"\/>\s*<itemref idref="front"\/>/);
 });
 
 test('XHTML 머리: xml 선언, epub 이름공간, 언어, css 링크', async () => {
@@ -141,7 +144,20 @@ test('받지 못한 그림 파일은 EPUB에 안 넣고 만들기는 계속', as
   const fs = await buildEpub(input, images);
   assert.ok(!has(fs, 'OEBPS/images/f003.jpg'));
   assert.ok(!get(fs, 'OEBPS/package.opf').includes('f003.jpg'));
-  assert.ok(get(fs, 'OEBPS/text/c3.xhtml').includes('src="../images/f003.jpg"'));   // 참조는 남음 → 자체 점검이 잡음
+  const c3 = get(fs, 'OEBPS/text/c3.xhtml');
+  assert.ok(!c3.includes('f003.jpg'));                                  // 없는 파일 참조는 남기지 않음
+  assert.ok(!c3.includes('data-file="photo B.JPG"'));
+  assert.ok(c3.includes('<span class="img-missing">그림 2-1 사진</span>'));  // 대체 글은 남김
+  assert.ok(c3.includes('<figure id="fig-S2-F1"') && c3.includes('<figcaption><b>그림 2-1</b>'));   // 그림 틀·설명은 그대로
+  assert.ok(c3.includes('src="../images/f002.png"'));                   // 받은 그림은 그대로
+});
+
+test('받지 못한 그림인데 alt가 비면 span도 없음', async () => {
+  const { input, images } = epubFixture();
+  const chapters = input.chapters.map(c => c.id === 'S5' ? { ...c, blocks: [{ html: '<figure id="fig-x"><img data-file="없음.png" src="" alt=""/></figure>' }] } : c);
+  const fs = await buildEpub({ ...input, chapters }, images);
+  const c5 = get(fs, 'OEBPS/text/c5.xhtml');
+  assert.ok(c5.includes('<figure id="fig-x"></figure>'));
 });
 
 test('imageNames·mediaType', () => {
@@ -238,4 +254,77 @@ test('ISBN-10 확인 글자 X는 남김', async () => {
   const { input } = epubFixture();
   const opf = get(await build({ book: { ...input.book, isbn: '89-7044-123-x' } }), 'OEBPS/package.opf');
   assert.ok(opf.includes('>urn:isbn:897044123X</dc:identifier>'));
+});
+
+test('테마 CSS가 먹도록: html data-theme, body class book, article.chapter 안에 header가 바로', async () => {
+  const css = '.book p.dialog{color:red}html[data-theme=health] .book h1{color:blue}';
+  const fs = await build({ css, theme: 'health' });
+  const c2 = get(fs, 'OEBPS/text/c2.xhtml');
+  assert.match(c2, /<html [^>]*data-theme="health"/);
+  assert.ok(c2.includes('<body class="book"'));
+  assert.match(c2, /<article class="chapter">\s*<header /);   // article.chapter:has(> header#S5) 같은 선택자가 맞게
+  assert.ok(c2.includes('<section epub:type="chapter" role="doc-chapter">\n<article class="chapter">'));
+  for (const p of ['OEBPS/cover.xhtml', 'OEBPS/front.xhtml', 'OEBPS/nav.xhtml', 'OEBPS/text/front-fig.xhtml', 'OEBPS/text/c1.xhtml']) {
+    const s = get(fs, p);
+    assert.match(s, /<html [^>]*data-theme="health"/, p);
+    assert.ok(s.includes('<body class="book"'), p);
+  }
+  assert.ok(get(fs, 'OEBPS/text/front-fig.xhtml').includes('<article class="chapter">'));
+  const out = get(fs, 'OEBPS/css/book.css');
+  assert.ok(out.includes('.book p.dialog{color:red}') && out.includes('html[data-theme=health] .book h1{color:blue}'));
+  assert.match(get(await build({ theme: 'a"b' }), 'OEBPS/text/c2.xhtml'), /data-theme="a&quot;b"/);
+});
+
+test('원격 자원: http(s) 그림은 대체 글만 남기고, 동영상·iframe 등은 빼고, 바깥 링크는 둠', async () => {
+  const { input } = epubFixture();
+  const blocks = [
+    { html: '<aside class="box video" role="note" id="vid-1"><img src="https://x.example/qr/1.png" alt="QR code for 영상 1"/><div><div class="vt">영상 1</div></div></aside>' },
+    { html: '<p><img src="http://x.example/a.png" alt=""/>그림 없음 <a href="https://x.example/page">바깥 링크</a></p>' },
+    { html: '<iframe src="https://www.youtube.com/embed/abc"></iframe>' },
+    { html: '<video controls="controls"><source src="https://x.example/v.mp4" type="video/mp4"/>대체</video>' },
+    { html: '<audio src="https://x.example/a.mp3"></audio><embed src="https://x.example/e.swf"/><object data="https://x.example/o"></object><script src="https://x.example/s.js"></script>' },
+    { html: '<p>뒤 문장</p>' },
+  ];
+  const chapters = input.chapters.map(c => c.id === 'S5' ? { ...c, blocks } : c);
+  const c5 = get(await build({ chapters }), 'OEBPS/text/c5.xhtml');
+  assert.doesNotMatch(c5, /(src|data)="(https?:)?\/\//);
+  for (const t of ['<iframe', '<video', '<audio', '<source', '<embed', '<object', '<script']) assert.ok(!c5.includes(t), t);
+  assert.ok(c5.includes('<span class="img-remote">QR code for 영상 1</span>'));
+  assert.ok(c5.includes('<div class="vt">영상 1</div>'));
+  assert.ok(c5.includes('<p>그림 없음 <a href="https://x.example/page">바깥 링크</a></p>'));
+  assert.ok(c5.includes('<p>뒤 문장</p>'));
+});
+
+test('id: 한 파일 안 중복은 -2·-3으로, XML 이름에 안 맞는 글자는 -로, 링크도 따라감', async () => {
+  const { input } = epubFixture();
+  const s1 = input.chapters.find(c => c.id === 'S1')!;
+  const s2 = input.chapters.find(c => c.id === 'S2')!;
+  const chapters = input.chapters.map(c => c === s1 ? { ...c, blocks: [...c.blocks, { html: '<p><a href="#fig 9">그림 9</a> <a href="#9장">9장</a></p>' }] }
+    : c === s2 ? { ...c, blocks: [...c.blocks,
+      { html: '<p class="figcap-missing" id="fig-S2-F1">설명만</p>' },
+      { html: '<p id="fig-S2-F1">셋째</p>' },
+      { html: '<figure id="fig 9"><figcaption>공백 id</figcaption></figure><h2 id="9장">숫자로 시작</h2>' }] } : c);
+  const fs = await build({ chapters });
+  const c3 = get(fs, 'OEBPS/text/c3.xhtml');
+  assert.ok(c3.includes('<figure id="fig-S2-F1"'));
+  assert.ok(c3.includes('<p class="figcap-missing" id="fig-S2-F1-2">'));
+  assert.ok(c3.includes('<p id="fig-S2-F1-3">'));
+  assert.ok(c3.includes('<figure id="fig-9">'));
+  assert.ok(c3.includes('<h2 id="id-9장">'));
+  const c2 = get(fs, 'OEBPS/text/c2.xhtml');
+  assert.ok(c2.includes('<a href="c3.xhtml#fig-S2-F1">그림 2-1</a>'));   // 중복이면 첫 번째로
+  assert.ok(c2.includes('<a href="c3.xhtml#fig-9">그림 9</a>'));
+  assert.ok(c2.includes('<a href="c3.xhtml#id-9장">9장</a>'));
+});
+
+test('그림 이름: 패키지 figure_files의 HTML 이스케이프를 풀어 블록 이름과 맞춤', async () => {
+  assert.equal(unesc('A &amp; B &lt;C&gt; &quot;d&quot; &#39;e&#39;'), 'A & B <C> "d" \'e\'');
+  const { input, images } = epubFixture();
+  const chapters = input.chapters.map(c => c.id === 'S5' ? { ...c, blocks: [{ html: '<figure id="fig-a"><img data-file="A &amp; B.png" src="" alt="그림"/></figure>' }] } : c);
+  images.set('A & B.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9]));
+  const fs = await buildEpub({ ...input, chapters, figureFiles: [...input.figureFiles, 'A &amp; B.png'] }, images);
+  const opf = get(fs, 'OEBPS/package.opf');
+  assert.equal([...opf.matchAll(/href="images\/f\d+/g)].length, 4);
+  assert.ok(opf.includes('href="images/f004.png"'));
+  assert.ok(get(fs, 'OEBPS/text/c5.xhtml').includes('src="../images/f004.png"'));
 });

@@ -5,7 +5,7 @@ import type { EpubFiles } from '../lib/epub.ts';
 import { checkEpub, zipEpub } from '../lib/epubCheck.ts';
 import { epubFixture } from './epubFixture.ts';
 
-const NAMES = ['mimetype 첫 파일', '올바른 XML', 'manifest 파일 모두 있음', '없는 파일 참조 없음', '차례', '언어 표시', '표지', '그림 대체 글', '제목 단계', '접근성 메타데이터', '빠진 그림 파일', '전체 크기', '그림 형식'];
+const NAMES = ['mimetype 첫 파일', '올바른 XML', 'manifest 파일 모두 있음', '없는 파일 참조 없음', '차례', '언어 표시', '표지', '그림 대체 글', '제목 단계', '접근성 메타데이터', '빠진 그림 파일', '전체 크기', '그림 형식', '원격 자원', '중복 id'];
 const okXml = () => true;
 const get = (items: ReturnType<typeof checkEpub>, name: string) => { const i = items.find(x => x.name === name); assert.ok(i, `항목 없음: ${name}`); return i!; };
 const build = async () => { const { input, images } = epubFixture(); return buildEpub(input, images); };
@@ -23,11 +23,11 @@ test('빠진 그림 파일: 오류, 이름 표시', async () => {
   assert.equal(i.ok, false); assert.equal(i.level, 'error'); assert.match(i.detail!, /그림 9\.png/);
 });
 
-test('받지 못한 그림: manifest에서 빠지고 참조 검사도 걸림', async () => {
+test('받지 못한 그림: manifest에서 빠지고 빠진 그림 파일만 걸림', async () => {
   const { input, images } = epubFixture();
   images.delete('그림 1.png');
   const items = checkEpub(await buildEpub(input, images), { missingImages: ['그림 1.png'], isXml: okXml });
-  assert.equal(get(items, '없는 파일 참조 없음').ok, false);
+  assert.equal(get(items, '없는 파일 참조 없음').ok, true);   // 받지 못한 그림의 <img>는 빼므로 참조는 깨지지 않음
   assert.equal(get(items, '빠진 그림 파일').ok, false);
 });
 
@@ -93,4 +93,27 @@ test('zipEpub: mimetype 첫 항목, 무압축, 나머지 압축, 다시 열림',
   assert.equal(Object.keys(zip.files)[0], 'mimetype');
   assert.equal(Object.keys(zip.files).length, files.length);     // 폴더 항목 없음
   assert.equal(await zip.file('OEBPS/css/book.css')!.async('string'), files.find(f => f.path === 'OEBPS/css/book.css')!.data);
+});
+
+test('원격 자원: XHTML의 http src·link, CSS의 url(http)·@import는 오류', async () => {
+  const base = await build();
+  const check = (files: EpubFiles) => get(checkEpub(files, { missingImages: [], isXml: okXml }), '원격 자원');
+  assert.equal(check(base).ok, true);
+  let i = check(edit(base, 'OEBPS/text/c2.xhtml', s => s.replace('<h2>', '<img src="https://x.example/q.png" alt="q"/><h2>')));
+  assert.equal(i.ok, false); assert.equal(i.level, 'error'); assert.match(i.detail!, /c2\.xhtml/);
+  i = check(edit(base, 'OEBPS/text/c3.xhtml', s => s.replace('</head>', '<link rel="stylesheet" href="http://x.example/a.css"/></head>')));
+  assert.equal(i.ok, false); assert.match(i.detail!, /c3\.xhtml/);
+  i = check(edit(base, 'OEBPS/css/book.css', s => s + '.a{background:url("https://x.example/b.png")}'));
+  assert.equal(i.ok, false); assert.match(i.detail!, /book\.css/);
+  i = check(edit(base, 'OEBPS/css/book.css', s => '@import "x.css";' + s));
+  assert.equal(i.ok, false);
+  assert.equal(check(edit(base, 'OEBPS/text/c2.xhtml', s => s.replace('<h2>', '<p><a href="https://x.example">바깥 링크</a></p><h2>'))).ok, true);   // 바깥 링크는 괜찮음
+});
+
+test('중복 id: 한 파일 안에 같은 id가 두 번이면 오류', async () => {
+  const base = await build();
+  const check = (files: EpubFiles) => get(checkEpub(files, { missingImages: [], isXml: okXml }), '중복 id');
+  assert.equal(check(base).ok, true);
+  const i = check(edit(base, 'OEBPS/text/c3.xhtml', s => s.replace('<p>또 다른', '<p id="fig-S2-F1">또 다른')));
+  assert.equal(i.ok, false); assert.equal(i.level, 'error'); assert.match(i.detail!, /c3\.xhtml.*fig-S2-F1/);
 });

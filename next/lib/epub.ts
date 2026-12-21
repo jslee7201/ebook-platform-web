@@ -4,6 +4,7 @@ import type { BookInfo } from './frontmatter.ts';
 export type EpubChapter = { id: string; kind?: 'part' | 'front' | null; title: string; label?: string; header: string; blocks: { html: string }[] };
 export type EpubInput = {
   book: BookInfo; bookId: string; chapters: EpubChapter[]; css: string;
+  theme: string;                    // 디자인(medical·health…): <html data-theme>로 넣어 테마 CSS가 먹게
   keyHits: { id: string; band: string }[];
   figureFiles: string[];            // 패키지 figure_files(원래 이름)
   cover: Uint8Array | null;         // JPEG
@@ -14,7 +15,8 @@ export type EpubFiles = { path: string; data: string | Uint8Array }[]; // 순서
 
 const FRONT_FIG_TITLE = '한눈에 보는 이 책';
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
-const unesc = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|apos);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'" }[e as string] as string));
+/** HTML 이스케이프 풀기(패키지 figure_files·data-file 이름에 씀) */
+export const unesc = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|apos);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'" }[e as string] as string));
 const has = (s: unknown): s is string => typeof s === 'string' && s.trim() !== '';
 
 // ---------- CSS ----------
@@ -173,11 +175,46 @@ export function mediaType(name: string): string | null {
 
 // ---------- XHTML ----------
 
-function xhtmlDoc(lang: string, title: string, cssHref: string, body: string, bodyAttr = ''): string {
+/** 내용 문서 하나. 패키지·테마 CSS가 '.book …'·'html[data-theme=…] .book …'로 묶여 있어 html에 data-theme, body에 class="book" */
+function xhtmlDoc(lang: string, theme: string, title: string, cssHref: string, body: string): string {
   return '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE html>\n' +
-    `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${lang}" xml:lang="${lang}">\n` +
+    `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${lang}" xml:lang="${lang}" data-theme="${esc(theme)}">\n` +
     `<head><meta charset="UTF-8"/><title>${esc(title)}</title><link rel="stylesheet" type="text/css" href="${cssHref}"/></head>\n` +
-    `<body${bodyAttr}>\n${body}\n</body>\n</html>\n`;
+    `<body class="book">\n${body}\n</body>\n</html>\n`;
+}
+
+/** 원격 자원 빼기: http(s) 그림은 대체 글만 남기고, 원격 동영상·iframe·스크립트 등은 통째로 뺌. 바깥 링크(<a href>)는 둠 */
+const REMOTE = /\s(?:src|data)="(?:https?:)?\/\//i;
+function stripRemote(html: string): string {
+  return html
+    .replace(/<(video|audio|iframe|object|script)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1\s*>)/gi, m => REMOTE.test(m) ? '' : m)
+    .replace(/<(?:source|embed)\b[^>]*>/gi, m => REMOTE.test(m) ? '' : m)
+    .replace(/<img\b[^>]*>/gi, tag => {
+      if (!/\ssrc="(?:https?:)?\/\//i.test(tag)) return tag;
+      const alt = /\salt="([^"]*)"/.exec(tag)?.[1] ?? '';
+      return alt.trim() ? `<span class="img-remote">${alt}</span>` : '';
+    });
+}
+
+/** id 값을 XML 이름에 맞게: 공백·쓸 수 없는 ASCII 글자는 -, 숫자·-·.로 시작하면 id- 붙임 */
+function cleanId(id: string): string {
+  let t = id.trim().replace(/[\s\x00-\x2c\x2f\x3a-\x40\x5b-\x5e\x60\x7b-\x7f]/g, '-');
+  if (!t || /^[0-9.-]/.test(t)) t = 'id-' + t;
+  return t;
+}
+/** 한 파일 안 id 정리: 이름 고치고, 뒤에 또 나온 같은 id는 -2·-3… 원래 id → 첫 번째 새 id 표를 돌려줌 */
+function fixIds(html: string): { html: string; map: Map<string, string> } {
+  const raw = [...html.matchAll(/\sid="([^"]*)"/g)].map(m => cleanId(unesc(m[1])));
+  const all = new Set(raw), used = new Set<string>(), map = new Map<string, string>();
+  const out = html.replace(/(\sid=")([^"]*)(")/g, (_, a, v, b) => {
+    const base = cleanId(unesc(v));
+    let id = base;
+    if (used.has(id)) { let k = 2; while (used.has(`${base}-${k}`) || all.has(`${base}-${k}`)) k++; id = `${base}-${k}`; }
+    used.add(id);
+    if (!map.has(unesc(v))) map.set(unesc(v), id);
+    return a + esc(id) + b;
+  });
+  return { html: out, map };
 }
 
 /** 차례 글자: 부 쪽(번호 표식이 있으면)·번호 있는 장(data-label)은 '1부 원인'·'1장 제목', 아니면 제목만 */
@@ -190,10 +227,10 @@ function navText(c: EpubChapter): string {
   return t || (no ? unesc(no).trim() : '');
 }
 
-type Doc = { ch: EpubChapter; file: string; id: string; nav: string; html: string };
+type Doc = { ch: EpubChapter; file: string; id: string; nav: string; html: string; ids: Map<string, string> };
 
 export async function buildEpub(input: EpubInput, images: Map<string, Uint8Array>): Promise<EpubFiles> {
-  const { book, chapters, toXhtml } = input;
+  const { book, chapters, toXhtml, theme } = input;
   const lang = book.lang;
   const files: EpubFiles = [{ path: 'mimetype', data: 'application/epub+zip' }];
   const isbn = has(book.isbn) ? book.isbn.replace(/[^0-9Xx]/g, '').toUpperCase() : '';   // ISBN-10 끝 확인 글자 X는 남김
@@ -202,7 +239,7 @@ export async function buildEpub(input: EpubInput, images: Map<string, Uint8Array
 
   // 그림 이름: figure_files 순서, 블록에만 있는 이름은 뒤에
   const blockFiles = chapters.flatMap(c => c.blocks).flatMap(b => [...b.html.matchAll(/data-file="([^"]*)"/g)].map(m => unesc(m[1])));
-  const names = imageNames([...input.figureFiles, ...blockFiles]);
+  const names = imageNames([...input.figureFiles.map(unesc), ...blockFiles]);   // figure_files도 HTML 이스케이프돼 있음
 
   // 장 파일 이름·내용(정규화 뒤)
   let n = 0;
@@ -218,24 +255,29 @@ export async function buildEpub(input: EpubInput, images: Map<string, Uint8Array
     const mark = band !== undefined && !front && ch.kind !== 'part' ? `<p class="key-mark">★ 꼭 먼저 읽을 장 · ${esc(band)}</p>` : '';
     const body = ch.blocks.map(b => toXhtml(b.html)).join('\n');
     const type = ch.kind === 'part' ? 'epub:type="part"' : front ? 'epub:type="frontmatter"' : 'epub:type="chapter" role="doc-chapter"';
-    return { ch, file, id: front ? 'front-fig' : file.replace('.xhtml', ''), nav: navText(ch), html: `<section ${type}>\n${mark}${header}\n${body}\n</section>` };
+    // article.chapter 안에 header를 바로 둠: 패키지 CSS의 'article.chapter:has(> header#S5)' 같은 선택자가 맞게(조판 화면과 같은 구조)
+    const { html, map } = fixIds(stripRemote(`<section ${type}>\n<article class="chapter">\n${mark}${header}\n${body}\n</article>\n</section>`));
+    return { ch, file, id: front ? 'front-fig' : file.replace('.xhtml', ''), nav: navText(ch), html, ids: map };
   });
 
-  // id → 파일(장 사이 링크용)
-  const idFile = new Map<string, string>();
-  for (const d of docs) for (const m of d.html.matchAll(/\sid="([^"]+)"/g)) { const id = unesc(m[1]); if (!idFile.has(id)) idFile.set(id, d.file); }
+  // 원래 id → 파일·새 id(장 사이 링크용, 처음 나온 곳)
+  const idFile = new Map<string, { file: string; id: string }>();
+  for (const d of docs) for (const [orig, id] of d.ids) if (!idFile.has(orig)) idFile.set(orig, { file: d.file, id });
 
   const fixImgs = (html: string) => html.replace(/<img\b[^>]*>/g, tag => {
     const df = /\sdata-file="([^"]*)"/.exec(tag);
     if (!df) return tag;
-    const nm = names.get(unesc(df[1]));
-    if (!nm) return tag;
+    const orig = unesc(df[1]), nm = names.get(orig);
+    if (!nm || !images.has(orig)) {   // 받지 못한 그림: <img>는 빼고 대체 글만(자체 점검이 '빠진 그림 파일'로 알림)
+      const alt = /\salt="([^"]*)"/.exec(tag)?.[1] ?? '';
+      return alt.trim() ? `<span class="img-missing">${alt}</span>` : '';
+    }
     const src = `src="../images/${nm}"`;
     return /\ssrc="[^"]*"/.test(tag) ? tag.replace(/\ssrc="[^"]*"/, ' ' + src) : tag.replace(/^<img\b/, `<img ${src}`);
   });
   const fixLinks = (html: string) => html.replace(/<a\b([^>]*?)\shref="#([^"]*)"([^>]*)>([\s\S]*?)<\/a>/g, (_, a, id, b, text) => {
-    const f = idFile.get(unesc(id));
-    return f ? `<a${a} href="${f}#${id}"${b}>${text}</a>` : text;
+    const t = idFile.get(unesc(id));
+    return t ? `<a${a} href="${t.file}#${esc(t.id)}"${b}>${text}</a>` : text;
   });
 
   // ---- 파일들 ----
@@ -247,7 +289,7 @@ export async function buildEpub(input: EpubInput, images: Map<string, Uint8Array
 
   const contentFiles: { path: string; data: string; id: string; spine: boolean; props?: string }[] = [];
   if (input.cover) {
-    contentFiles.push({ path: 'cover.xhtml', id: 'cover', spine: true, data: xhtmlDoc(lang, book.title, 'css/book.css',
+    contentFiles.push({ path: 'cover.xhtml', id: 'cover', spine: true, data: xhtmlDoc(lang, theme, book.title, 'css/book.css',
       `<section epub:type="cover" class="cover-page"><img src="images/cover.jpg" alt="${esc(book.title)}"/></section>`) });
   }
   const fm = [`<h1 class="fm-t">${esc(book.title)}</h1>`];
@@ -255,8 +297,8 @@ export async function buildEpub(input: EpubInput, images: Map<string, Uint8Array
   if (has(book.author_line)) fm.push(`<p class="fm-author">${esc(book.author_line)}</p>`);
   if (has(book.imprint)) fm.push(`<p class="fm-imprint">${esc(book.imprint)}</p>`);
   if (has(book.isbn)) fm.push(`<p class="fm-isbn">ISBN ${esc(book.isbn)}</p>`);
-  contentFiles.push({ path: 'front.xhtml', id: 'front', spine: true, data: xhtmlDoc(lang, book.title, 'css/book.css', `<section epub:type="titlepage" class="fm fm-title">\n${fm.join('\n')}\n</section>`) });
-  for (const d of docs) contentFiles.push({ path: 'text/' + d.file, id: d.id, spine: true, data: xhtmlDoc(lang, d.nav || book.title, '../css/book.css', fixLinks(fixImgs(d.html))) });
+  contentFiles.push({ path: 'front.xhtml', id: 'front', spine: true, data: xhtmlDoc(lang, theme, book.title, 'css/book.css', `<section epub:type="titlepage" class="fm fm-title">\n${fm.join('\n')}\n</section>`) });
+  for (const d of docs) contentFiles.push({ path: 'text/' + d.file, id: d.id, spine: true, data: xhtmlDoc(lang, theme, d.nav || book.title, '../css/book.css', fixLinks(fixImgs(d.html))) });
 
   // 차례: 부 아래 장을 들여 넣음(부 앞의 장·F0는 1단)
   type Node = { label: string; href: string; kids: Node[] };
@@ -277,7 +319,7 @@ export async function buildEpub(input: EpubInput, images: Map<string, Uint8Array
     `<li><a epub:type="toc" href="nav.xhtml">${tocHead}</a></li>`,
     firstBody ? `<li><a epub:type="bodymatter" href="text/${firstBody.file}">${lang === 'en' ? 'Start of content' : '본문 시작'}</a></li>` : '',
   ].join('');
-  const nav = xhtmlDoc(lang, book.title, 'css/book.css',
+  const nav = xhtmlDoc(lang, theme, book.title, 'css/book.css',
     `<nav epub:type="toc" id="toc" role="doc-toc"><h1>${tocHead}</h1>${navOl(tree)}</nav>\n` +
     `<nav epub:type="landmarks" id="landmarks" hidden="hidden"><h2>${lang === 'en' ? 'Landmarks' : '바로 가기'}</h2><ol>${landmarks}</ol></nav>`);
 
@@ -321,7 +363,10 @@ export async function buildEpub(input: EpubInput, images: Map<string, Uint8Array
     input.cover ? '<meta name="cover" content="cover-img"/>' : '',
   ].filter(Boolean).map(s => '    ' + s).join('\n');
   const manifest = items.map(i => `    <item id="${i.id}" href="${esc(i.href)}" media-type="${i.type}"${i.props ? ` properties="${i.props}"` : ''}/>`).join('\n');
-  const spine = items.filter(i => i.spine).map(i => `    <itemref idref="${i.id}"/>`).join('\n');
+  // nav는 바로 가기(landmarks)의 차례 링크가 가리키므로 spine에 넣되 읽는 순서에선 뺌(linear="no"), 표지 다음
+  const spineRefs = items.filter(i => i.spine).map(i => `    <itemref idref="${i.id}"/>`);
+  spineRefs.splice(input.cover ? 1 : 0, 0, '    <itemref idref="nav" linear="no"/>');
+  const spine = spineRefs.join('\n');
   const opf = '<?xml version="1.0" encoding="UTF-8"?>\n' +
     `<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid" xml:lang="${lang}">\n` +
     `  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">\n${meta}\n  </metadata>\n` +

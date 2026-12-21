@@ -30,6 +30,7 @@ export function epubFixture(over: Partial<EpubInput> = {}): { input: EpubInput; 
     bookId: '00000000-aaaa-bbbb-cccc-123456789abc',
     chapters,
     css: 'body{color:#222}h1{color:red}',
+    theme: 'medical',
     keyHits: [{ id: 'S5', band: '3S 그리고 119' }],
     figureFiles: ['앞 1.png', '그림 1.png', 'photo B.JPG'],
     cover: jpg(1),
