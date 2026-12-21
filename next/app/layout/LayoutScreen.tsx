@@ -15,7 +15,7 @@ import { collectHeadings, countFrontPages, type BookInfo, type Heading } from '@
 import { padPages, spineMm, coverGeometry } from '@/lib/pod';
 import { buildCoverHtml, ebookCoverHtml, type CoverInfo } from '@/lib/cover';
 import { toChapters, type SrcMs } from '@/lib/pdfchapters';
-import { buildEpub } from '@/lib/epub';
+import { buildEpub, unesc } from '@/lib/epub';
 import { checkEpub, zipEpub, type CheckItem } from '@/lib/epubCheck';
 import { toXhtml, isXml, drawCover, download } from '@/lib/epubBrowser';
 import css from './layout.module.css';
@@ -425,10 +425,12 @@ export function LayoutScreen() {
     setRunning(true); setEpubChecks(null);
     try {
       // 그림: 원래 이름 → 저장소 경로(수정본이 원본을 덮음, 불러오기와 같은 규칙) → 서명 주소 → 바이트
-      const names: string[] = [...new Set<string>([...(pkg.figure_files || []), ...(pkg.chapters || []).flatMap((c: any) => c.blocks).flatMap((b: any) => [...String(b.html).matchAll(/data-file="([^"]+)"/g)].map(m => m[1].replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" } as Record<string, string>)[e])))])];
+      // figure_files·data-file 모두 HTML 이스케이프돼 있어 풀어서 씀(buildEpub과 같은 규칙)
+      const names: string[] = [...new Set<string>([...(pkg.figure_files || []).map((f: string) => unesc(f)), ...(pkg.chapters || []).flatMap((c: any) => c.blocks).flatMap((b: any) => [...String(b.html).matchAll(/data-file="([^"]+)"/g)].map(m => unesc(m[1])))])];
       const pathOf = new Map<string, string>();
       if (names.length && figs.length) {
-        const { data } = await sb.from('figure_images').select('filename,variant,storage_path').in('figure_id', figs.map(x => x.id));
+        const { data, error } = await sb.from('figure_images').select('filename,variant,storage_path').in('figure_id', figs.map(x => x.id));
+        if (error) throw new Error('그림 목록을 불러오지 못했습니다(' + error.message + ')');
         (data || []).sort((a: any, b: any) => (a.variant === '수정본' ? 1 : 0) - (b.variant === '수정본' ? 1 : 0)).forEach((r: any) => pathOf.set(r.filename, r.storage_path));
       }
       const images = new Map<string, Uint8Array>(), missing: string[] = [];
@@ -457,16 +459,19 @@ export function LayoutScreen() {
       const cover = await drawCover({ ...book, back_text: curBook.cover?.back_text || '', accent: curBook.cover?.accent || '', imageUrl });
 
       const files = await buildEpub({
-        book, bookId: cur, chapters: pkg.chapters || [], css: themePkg(pkg, theme, bookAccent, keyCss).css,
+        book, bookId: cur, chapters: pkg.chapters || [], css: themePkg(pkg, theme, bookAccent, keyCss).css, theme,
         keyHits: matchKeyChapters(pkg.chapters || [], keys).hits, figureFiles: pkg.figure_files || [],
         cover: cover.bytes, modified: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), toXhtml,
       }, images);
       const items = checkEpub(files, { missingImages: missing, isXml });
       const bytes = await zipEpub(files);
-      download(bytes, `${curBook.title}.epub`);
+      download(bytes, `${String(curBook.title || 'book').replace(/[\\/:*?"<>|]/g, '_')}.epub`);   // 파일 이름에 못 쓰는 글자는 _
       setEpubChecks({ book: cur, items });
-      setOmsg((cover.imageFailed || urlFailed ? '표지 그림을 불러오지 못해 글자만 있는 표지로 만들었습니다. ' : '') +
-        `EPUB을 내려받았습니다(크기 ${(bytes.length / 1048576).toFixed(1)} MB). 서점에 보내기 전에 EPUBCheck 검사를 하세요.`);
+      const errs = items.filter(i => !i.ok && i.level === 'error').length;
+      const mb = (bytes.length / 1048576).toFixed(1);
+      setOmsg((cover.imageFailed || urlFailed ? '표지 그림을 불러오지 못해 글자만 있는 표지로 만들었습니다. ' : '') + (errs
+        ? `EPUB을 내려받았습니다(크기 ${mb} MB). 자체 점검 오류 ${errs}개를 먼저 고친 뒤 서점에 보내세요.`
+        : `EPUB을 내려받았습니다(크기 ${mb} MB). 서점에 보내기 전에 EPUBCheck 검사를 하세요.`));
     } catch (e: any) { setOmsg('EPUB을 만들지 못했습니다: ' + e.message); }
     setRunning(false);
   }
