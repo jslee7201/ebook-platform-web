@@ -18,6 +18,7 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
 .book aside.video .vs{font-size:.85em;color:var(--muted)}
 .book .chap-open .by{display:block;font-size:.55em;font-weight:400;color:var(--muted);margin-top:.4em}`;
   const SPLIT_CSS = `
+.book>.cover p:first-of-type{display:none}
 .book .scene-break{text-align:center;text-indent:0;margin:1.2em 0;letter-spacing:.4em;color:var(--muted)}
 .book .part-open{text-align:center;padding-top:30%;break-before:page;break-after:page}
 .book .part-open h1{margin-top:.4em}
