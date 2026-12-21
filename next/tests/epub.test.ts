@@ -328,3 +328,10 @@ test('그림 이름: 패키지 figure_files의 HTML 이스케이프를 풀어 �
   assert.ok(opf.includes('href="images/f004.png"'));
   assert.ok(get(fs, 'OEBPS/text/c5.xhtml').includes('src="../images/f004.png"'));
 });
+
+test('epubCss: 차례·표제지 제목에 장 제목 장식(밑줄 막대) 빼기, 빠진 그림 대체 글 모양', () => {
+  const out = epubCss('html[data-theme=health] .book h1::after{content:"";display:block}');
+  assert.ok(out.includes('html .book nav#toc h1::after{content:none;display:none}'));
+  assert.ok(out.includes('html .book section.fm-title h1.fm-t::after{content:none;display:none}'));
+  assert.match(out, /\.img-missing,\s*\.book \.img-remote\{[^}]*border:1px dashed/);
+});
