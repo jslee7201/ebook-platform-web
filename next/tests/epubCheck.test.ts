@@ -5,7 +5,7 @@ import type { EpubFiles } from '../lib/epub.ts';
 import { checkEpub, zipEpub } from '../lib/epubCheck.ts';
 import { epubFixture } from './epubFixture.ts';
 
-const NAMES = ['mimetype 첫 파일', '올바른 XML', 'manifest 파일 모두 있음', '없는 파일 참조 없음', '차례', '언어 표시', '표지', '그림 대체 글', '제목 단계', '접근성 메타데이터', '빠진 그림 파일', '전체 크기', '그림 형식', '원격 자원', '중복 id'];
+const NAMES = ['mimetype 첫 파일', '올바른 XML', 'manifest 파일 모두 있음', '없는 파일 참조 없음', '차례', '언어 표시', '표지', '그림 대체 글', '제목 단계', '접근성 메타데이터', '빠진 그림 파일', '전체 크기', '그림 형식', '원격 자원', '중복 id', '저자 정보'];
 const okXml = () => true;
 const get = (items: ReturnType<typeof checkEpub>, name: string) => { const i = items.find(x => x.name === name); assert.ok(i, `항목 없음: ${name}`); return i!; };
 const build = async () => { const { input, images } = epubFixture(); return buildEpub(input, images); };
@@ -116,4 +116,11 @@ test('중복 id: 한 파일 안에 같은 id가 두 번이면 오류', async () 
   assert.equal(check(base).ok, true);
   const i = check(edit(base, 'OEBPS/text/c3.xhtml', s => s.replace('<p>또 다른', '<p id="fig-S2-F1">또 다른')));
   assert.equal(i.ok, false); assert.equal(i.level, 'error'); assert.match(i.detail!, /c3\.xhtml.*fig-S2-F1/);
+});
+
+test('저자 없음: 저자 정보 경고(서점 납품에 필요)', async () => {
+  const { input, images } = epubFixture();
+  input.book = { ...input.book, author_line: '' };
+  const i = get(checkEpub(await buildEpub(input, images), { missingImages: [], isXml: okXml }), '저자 정보');
+  assert.equal(i.ok, false); assert.equal(i.level, 'warn'); assert.match(i.detail!, /저자/);
 });

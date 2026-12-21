@@ -148,6 +148,9 @@ export function checkEpub(files: EpubFiles, o: { missingImages: string[]; isXml:
   }
   add('중복 id', dupBad, 'error');
 
+  // 16. 저자 정보: 서점 납품에는 dc:creator가 필요(책 정보의 저자 표기)
+  add('저자 정보', /<dc:creator\b[^>]*>\s*\S/.test(opf) ? [] : ['저자(dc:creator)가 없습니다. 책 정보에서 저자 표기를 채우세요'], 'warn');
+
   return items;
 }
 
