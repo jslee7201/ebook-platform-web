@@ -74,28 +74,35 @@ export type KeyChapter = { title: string; band: string };
 
 /** 설정의 제목으로 패키지 장을 찾음. 부(kind==='part')는 제외, 앞뒤 공백을 뺀 제목이 같으면 일치(같은 제목 여러 장 모두). 못 찾은 제목은 missing */
 export function matchKeyChapters(chapters: { id: string; title: string; kind?: string | null }[], keys: KeyChapter[]): { hits: { id: string; band: string }[]; missing: string[] } {
-  const hits: { id: string; band: string }[] = [], missing: string[] = [];
+  const hits: { id: string; band: string; at: number }[] = [], missing: string[] = [];
   for (const k of keys) {
     const t = (k.title || '').trim();
-    const f = chapters.filter(c => c.kind !== 'part' && (c.title || '').trim() === t);
-    if (!f.length) missing.push(k.title);
-    for (const c of f) hits.push({ id: c.id, band: k.band });
+    let found = false;
+    chapters.forEach((c, at) => {
+      if (c.kind === 'part' || (c.title || '').trim() !== t || hits.some(h => h.id === c.id)) return;
+      hits.push({ id: c.id, band: k.band, at }); found = true;
+    });
+    if (!found) missing.push(k.title);
   }
-  return { hits, missing };
+  // 책 순서로(계단식 탭이 위에서 아래로 차례대로 놓이게)
+  return { hits: hits.sort((a, b) => a.at - b.at).map(({ id, band }) => ({ id, band })), missing };
 }
 
 const cssStr = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ');
 
-/** 중요 장의 모든 쪽 바깥 가장자리 색띠 CSS(Paged.js 이름 있는 쪽 kc-<장 id>). 선택자에 쉼표를 쓰지 않음 */
+/** 중요 장의 모든 쪽 바깥 가장자리 탭 CSS(Paged.js 이름 있는 쪽 kc-<장 id>). 선택자에 쉼표를 쓰지 않음.
+ *  사전 옆면처럼 계단식: 위아래 12mm를 뺀 높이를 중요 장 수(n)로 나눠 i번째 장은 i번째 칸(최대 70mm).
+ *  덮은 책 옆면에서 보이도록 진한 강조색 바탕 + 흰 글씨, 재단 여백까지 이어짐. hits는 책 순서여야 함(matchKeyChapters). */
 export function keyBandCss(hits: { id: string; band: string }[]): string {
-  return hits.map(({ id, band }) => {
+  const n = hits.length;
+  return hits.map(({ id, band }, i) => {
     const pg = `.pagedjs_kc-${id}_page`;
     const side = (cls: string, edge: 'right' | 'left') =>
       `${pg}.pagedjs_${cls}_page .pagedjs_sheet{position:relative}` +
-      `${pg}.pagedjs_${cls}_page .pagedjs_sheet::after{content:"${cssStr(band)}";position:absolute;top:0;bottom:0;${edge}:0;` +
+      `${pg}.pagedjs_${cls}_page .pagedjs_sheet::after{content:"${cssStr(band)}";position:absolute;top:calc(12mm + (100% - 24mm) * ${i} / ${n});height:min(70mm, calc((100% - 24mm) / ${n} - 2mm));${edge}:0;` +
       `width:calc(8mm + var(--pagedjs-bleed-${edge}, 0mm));padding-${edge}:var(--pagedjs-bleed-${edge}, 0mm);box-sizing:border-box;` +
-      `display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;text-align:center;` +
-      `background:var(--quote-bg);color:var(--accent);font-size:9pt;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact}`;
+      `display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;text-align:center;overflow:hidden;` +
+      `background:var(--accent);color:#fff;font-size:9pt;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact}`;
     return `article.chapter:has(> header#${id}){page:kc-${id}}` + side('right', 'right') + side('left', 'left');
   }).join('');
 }
