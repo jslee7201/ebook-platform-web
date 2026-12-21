@@ -196,7 +196,8 @@ export async function buildEpub(input: EpubInput, images: Map<string, Uint8Array
   const { book, chapters, toXhtml } = input;
   const lang = book.lang;
   const files: EpubFiles = [{ path: 'mimetype', data: 'application/epub+zip' }];
-  const identifier = has(book.isbn) && book.isbn.replace(/\D/g, '') ? `urn:isbn:${book.isbn.replace(/\D/g, '')}` : `urn:uuid:${await uuidFromId(input.bookId)}`;
+  const isbn = has(book.isbn) ? book.isbn.replace(/[^0-9Xx]/g, '').toUpperCase() : '';   // ISBN-10 끝 확인 글자 X는 남김
+  const identifier = isbn ? `urn:isbn:${isbn}` : `urn:uuid:${await uuidFromId(input.bookId)}`;
   const keyBand = new Map(input.keyHits.map(k => [k.id, k.band]));
 
   // 그림 이름: figure_files 순서, 블록에만 있는 이름은 뒤에
@@ -267,6 +268,7 @@ export async function buildEpub(input: EpubInput, images: Map<string, Uint8Array
     else if (d.ch.kind === 'front' || !part) tree.push(node);
     else part.kids.push(node);
   }
+  if (!tree.length) tree.push({ label: book.title, href: 'front.xhtml', kids: [] });   // 장이 없어도 빈 <ol>은 만들지 않음
   const navOl = (ns: Node[]): string => `<ol>${ns.map(x => `<li><a href="${x.href}">${esc(x.label)}</a>${x.kids.length ? navOl(x.kids) : ''}</li>`).join('')}</ol>`;
   const tocHead = lang === 'en' ? 'Contents' : '차례';
   const firstBody = docs.find(d => d.ch.kind !== 'front');
@@ -276,7 +278,7 @@ export async function buildEpub(input: EpubInput, images: Map<string, Uint8Array
     firstBody ? `<li><a epub:type="bodymatter" href="text/${firstBody.file}">${lang === 'en' ? 'Start of content' : '본문 시작'}</a></li>` : '',
   ].join('');
   const nav = xhtmlDoc(lang, book.title, 'css/book.css',
-    `<nav epub:type="toc" id="toc" role="doc-toc"><h1>${tocHead}</h1>\n<p class="sr-only">${esc(book.title)}</p>\n${navOl(tree)}</nav>\n` +
+    `<nav epub:type="toc" id="toc" role="doc-toc"><h1>${tocHead}</h1>${navOl(tree)}</nav>\n` +
     `<nav epub:type="landmarks" id="landmarks" hidden="hidden"><h2>${lang === 'en' ? 'Landmarks' : '바로 가기'}</h2><ol>${landmarks}</ol></nav>`);
 
   let order = 0;

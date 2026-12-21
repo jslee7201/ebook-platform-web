@@ -217,3 +217,25 @@ test('영어 책은 lang en', async () => {
   assert.ok(get(fs, 'OEBPS/package.opf').includes('<dc:language>en</dc:language>'));
   assert.ok(get(fs, 'OEBPS/text/c1.xhtml').includes('lang="en" xml:lang="en"'));
 });
+
+test('차례 nav 안은 제목 하나와 <ol> 하나뿐(p 없음)', async () => {
+  const nav = get(await build(), 'OEBPS/nav.xhtml');
+  const toc = /<nav epub:type="toc"[\s\S]*?<\/nav>/.exec(nav)![0];
+  assert.match(toc, /<h1>차례<\/h1><ol>/);
+  assert.ok(!toc.includes('<p'));
+});
+
+test('장이 없어도 빈 <ol> 없음: 책 제목으로 front.xhtml 한 항목', async () => {
+  const fs = await build({ chapters: [] });
+  const nav = get(fs, 'OEBPS/nav.xhtml'), ncx = get(fs, 'OEBPS/toc.ncx');
+  assert.ok(!nav.includes('<ol></ol>'));
+  assert.ok(nav.includes('<ol><li><a href="front.xhtml">가짜 책</a></li></ol>'));
+  assert.ok(ncx.includes('<text>가짜 책</text></navLabel><content src="front.xhtml"/>'));
+  assert.ok(!ncx.includes('<navMap></navMap>'));
+});
+
+test('ISBN-10 확인 글자 X는 남김', async () => {
+  const { input } = epubFixture();
+  const opf = get(await build({ book: { ...input.book, isbn: '89-7044-123-x' } }), 'OEBPS/package.opf');
+  assert.ok(opf.includes('>urn:isbn:897044123X</dc:identifier>'));
+});
