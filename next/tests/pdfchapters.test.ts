@@ -270,6 +270,14 @@ test('앞부분 그림: 파일 없는 것은 뺌', () => {
   assert.match(f0.blocks[0].html, /b\.png/);
   const none = buildF(frontCh(), [fr('앞-1', [])]);
   assert.ok(!none.chapters.some((c: { id: string }) => c.id === 'F0'));
+  // 뺀 것은 알림용 목록에(조용히 사라지지 않게)
+  assert.deepEqual(p.empty_front_figures, ['앞-1']);
+  assert.deepEqual(none.empty_front_figures, ['앞-1']);
+});
+
+test('앞부분 그림이 모두 파일이 있으면 빈 목록', () => {
+  const p = buildF(frontCh(), [fr('앞-1', ['a.png'])]);
+  assert.deepEqual(p.empty_front_figures, []);
 });
 
 test('앞부분 그림이 없으면 패키지 그대로', () => {

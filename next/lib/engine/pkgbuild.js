@@ -133,9 +133,9 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
     });
     // 앞부분 전면 그림(앞-N): 제목 없는 장으로 첫 부 앞(부가 없으면 맨 앞)에
     const frontFigs = (figures || []).map(f => ({ f, m: /^앞-(\d+)$/.exec(normNo(f.no)) })).filter(x => x.m).sort((a, b) => +a.m[1] - +b.m[1]).map(x => x.f);
-    const frontBlocks = [];
+    const frontBlocks = [], emptyFront = [];   // emptyFront: 파일이 없어 뺀 앞부분 그림 번호(조판 화면에 알림)
     frontFigs.forEach(f => {
-      const fl = f.source_files || []; if (!fl.length) return;
+      const fl = f.source_files || []; if (!fl.length) { emptyFront.push(f.no); return; }
       const n = frontBlocks.length + 1;
       frontBlocks.push({ tag: 'figure', html: `<figure class="fullpage" id="front-${n}">${fl.map(fn => `<img data-file="${esc(fn)}" src="" alt="앞부분 그림 ${n}"/>`).join('')}</figure>`, fig: null });
     });
@@ -149,7 +149,7 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
       sizes: template.sizes, page_css: template.page_css,
       css: template.css + (chapters.some(c => c.kind != null || c.chapLabel !== undefined || c.title != null) ? SPLIT_CSS : '') + (frontBlocks.length ? FRONT_CSS : '') + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
       cite: lang === 'en' ? { pattern: '(?:Figure|Fig\\.?)\\s*(\\d+(?:-\\d+)?)' } : null,
-      chapters: outCh, figure_files: files,
+      chapters: outCh, figure_files: files, empty_front_figures: emptyFront,
       unplaced_figures: (figures || []).filter(f => { if (foundNos.has(normNo(f.no)) || /^앞-\d+$/.test(normNo(f.no))) return false; const p = figParts(f.no); return !(p && plainChNos.has(p.ch)); }).map(f => f.no),
       built_from: 'site:structured_blocks', built_at: new Date().toISOString()
     };
