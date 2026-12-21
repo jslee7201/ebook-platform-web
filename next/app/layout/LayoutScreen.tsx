@@ -545,7 +545,7 @@ export function LayoutScreen() {
       if (error) throw error;
       await loadAll(cur);
       const nPart = chapters.filter(c => c.kind === 'part').length;
-      setPbmsg(`만들었습니다: 장 ${p.chapters.length}개(부 ${nPart}개) · 블록 ${nBlocks}개 · 이미지 그림 ${nFig}개 · 그림 파일 ${p.figure_files.length}개${(p.unplaced_figures || []).length ? ` · 자리를 못 찾은 그림 ${p.unplaced_figures.length}개: ${p.unplaced_figures.join(', ')}` : ''}. 그림 파일이 모자라면 '그림 원본 검수'에서 원본을 올리세요.`);
+      setPbmsg(`만들었습니다: 장 ${p.chapters.length}개(부 ${nPart}개) · 블록 ${nBlocks}개 · 이미지 그림 ${nFig}개 · 그림 파일 ${p.figure_files.length}개${(p.unplaced_figures || []).length ? ` · 자리를 못 찾은 그림 ${p.unplaced_figures.length}개: ${p.unplaced_figures.join(', ')}` : ''}${(p.empty_front_figures || []).length ? ` · 그림 파일이 없어 뺀 앞부분 그림 ${p.empty_front_figures.length}개: ${p.empty_front_figures.join(', ')}` : ''}. 그림 파일이 모자라면 '그림 원본 검수'에서 원본을 올리세요.`);
     } catch (e: any) { setPbmsg('만들지 못했습니다: ' + (e.message || e)); }
   }
 

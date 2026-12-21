@@ -8,6 +8,7 @@ import { pageHref } from '@/lib/stages';
 import { PdfConvert } from '@/lib/engine/pdfconvert';
 import { NoteSplit } from '@/lib/engine/notesplit';
 import { blockRow, badTypes } from '@/lib/blockrows';
+import { convertStatus } from '@/lib/convertstatus';
 import type { Block } from '@/lib/engine/types';
 import css from './convert.module.css';
 
@@ -29,6 +30,7 @@ export function Convert() {
   const [page, setPage] = useState(1);
   const [sel, setSel] = useState<number | null>(null);
   const [reviewed, setReviewed] = useState<Set<number>>(new Set());
+  const reconvRef = useRef(false);   // 이 원고를 이 화면에서 다시 변환했는지(저장하면 다시 false)
   const [dirty, setDirty] = useState(false);
   const [msg, setMsg] = useState<React.ReactNode>('');
   const [running, setRunning] = useState(false);
@@ -54,7 +56,7 @@ export function Convert() {
     (async () => {
       const { data: m } = await sb.from('manuscripts').select('*').eq('id', msId).single();
       if (!alive || !m) return;
-      setMs(m as MsRow); setReviewed(new Set((m as MsRow).reviewed_pages || [])); setNumPages(0); pdfRef.current = null;
+      setMs(m as MsRow); setReviewed(new Set((m as MsRow).reviewed_pages || [])); reconvRef.current = false; setNumPages(0); pdfRef.current = null;
       setBlocks([]); setPage(1); setSel(null); setDirty(false);
       setMsg('원본 불러오는 중…');
       const { data: f, error } = await sb.storage.from('manuscripts').download(m.storage_path);
@@ -109,7 +111,7 @@ export function Convert() {
     setRunning(true);
     try {
       const r = await PdfConvert.convert(pdf, { onProgress: (n: number, t: number, ph: string) => setMsg(`${ph === 'read' ? '글자 읽는 중' : '배치 분석 중'} ${n}/${t}`) });
-      setReviewed(new Set()); setPage(1); setSel(null);
+      setReviewed(new Set()); setPage(1); setSel(null); reconvRef.current = true;
       edit(r.blocks);
       setMsg(`변환했습니다: ${r.stats.pages}쪽 중 2단 ${r.stats.twoColPages}쪽. 저장을 누르면 보관됩니다.`);
     } finally { setRunning(false); }
@@ -134,10 +136,10 @@ export function Convert() {
       }
       if (notes.length) { r = await sb.from('manuscript_notes').insert(notes.map(n => ({ ...n, manuscript_id: ms.id, detector_version: NoteSplit.version }))); if (r.error) throw r.error; }
       const pend = (dec || []).filter(d => d.status === '확인 필요').length + notes.filter(n => n.status === '확인 필요').length;
-      let status = numPages && reviewed.size === numPages ? '확인 완료' : reviewed.size ? '확인 중' : '변환됨';
-      if (status === '확인 완료' && pend) status = '확인 중';
+      // 이미 확인 완료인 원고는 고쳐 저장해도 완료 유지(다시 변환했거나 확인 필요 지시문이 남으면 풂)
+      const status = convertStatus({ numPages, reviewed: reviewed.size, pending: pend, prev: ms.convert_status, reconverted: reconvRef.current });
       r = await sb.from('manuscripts').update({ convert_status: status, converted_at: new Date().toISOString(), reviewed_pages: [...reviewed] }).eq('id', ms.id); if (r.error) throw r.error;
-      setBlocks(bs); setDirty(false);
+      setBlocks(bs); setDirty(false); reconvRef.current = false;
       setMs({ ...ms, convert_status: status });
       setMsList(l => l?.map(m => (m.id === ms.id ? { ...m, convert_status: status } : m)) ?? l);
       setMsg(<>저장했습니다 ({status}).{(notes.length || pend) ? <> 편집 지시문: 새로 {notes.length}건 (자동 분리 {notes.filter(n => n.level === '확실').length}, 확인 필요 {pend}) → <a href={pageHref('notes', `ms=${ms.id}`)}>편집 지시문 화면</a></> : null}</>);

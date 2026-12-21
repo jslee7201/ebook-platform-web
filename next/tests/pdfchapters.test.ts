@@ -270,10 +270,26 @@ test('앞부분 그림: 파일 없는 것은 뺌', () => {
   assert.match(f0.blocks[0].html, /b\.png/);
   const none = buildF(frontCh(), [fr('앞-1', [])]);
   assert.ok(!none.chapters.some((c: { id: string }) => c.id === 'F0'));
+  // 뺀 것은 알림용 목록에(조용히 사라지지 않게)
+  assert.deepEqual(p.empty_front_figures, ['앞-1']);
+  assert.deepEqual(none.empty_front_figures, ['앞-1']);
+});
+
+test('앞부분 그림이 모두 파일이 있으면 빈 목록', () => {
+  const p = buildF(frontCh(), [fr('앞-1', ['a.png'])]);
+  assert.deepEqual(p.empty_front_figures, []);
 });
 
 test('앞부분 그림이 없으면 패키지 그대로', () => {
   const p = buildF(frontCh(), []);
   assert.ok(!p.chapters.some((c: { id: string }) => c.id === 'F0'));
   assert.ok(!p.css.includes('figure.fullpage'));
+});
+
+test('장 나눈 책: 미리보기 표지의 장 목록 줄(내부 순번이라 0장 등이 보임)을 숨김', () => {
+  const pk = buildF(splitCh([B(1, 'para', '글')]), []);
+  assert.ok(pk.css.includes('.book>.cover p:first-of-type{display:none}'));
+  // 원고 하나 = 장 하나인 책(장 나누기 안 거침)은 그대로
+  const plain = PkgBuild.build({ template: tpl, book: { title: 'T' }, lang: 'ko', chapters: [{ id: 'S1', no: 1, blocks: [B(1, 'h1', '제목'), B(2, 'para', '글')] }], figures: [], videos: [], qrBase: '' } as never);
+  assert.ok(!plain.css.includes('.book>.cover p:first-of-type{display:none}'));
 });
