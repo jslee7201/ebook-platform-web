@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inkOf, isBrightSpot, parseColor, mapColor, isInkColor, figureRisk, spotTint } from '../lib/ink.ts';
+import { maskIconColor, inkOf, isBrightSpot, parseColor, mapColor, isInkColor, figureRisk, spotTint } from '../lib/ink.ts';
 
 const ONE = { inks: 1 } as const, TWO = { inks: 2, spot: { hex: '#0f5c6e', name: 'PANTONE 3155 C' } } as const, FOUR = { inks: 4 } as const;
 
@@ -93,4 +93,10 @@ test('mapColor 2도: 흰색 근처 중립색은 별색 농도가 아니라 회�
   const t = mapColor('#0f5c6e', TWO)!;
   const [r, g, b] = t.match(/\d+/g)!.map(Number);
   assert.ok(!(r === g && g === b), t);
+});
+
+test('maskIconColor: 마스크 아이콘(가는 선)은 1도에서 먹 100%, 2도·4도는 그대로(null)', () => {
+  assert.equal(maskIconColor({ inks: 1 }), 'rgb(0, 0, 0)');
+  assert.equal(maskIconColor({ inks: 2, spot: { hex: '#1d5f7a', name: '' } }), null);
+  assert.equal(maskIconColor({ inks: 4 }), null);
 });
