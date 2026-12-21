@@ -15,6 +15,9 @@ import { collectHeadings, countFrontPages, type BookInfo, type Heading } from '@
 import { padPages, spineMm, coverGeometry } from '@/lib/pod';
 import { buildCoverHtml, ebookCoverHtml, type CoverInfo } from '@/lib/cover';
 import { toChapters, type SrcMs } from '@/lib/pdfchapters';
+import { buildEpub, unesc } from '@/lib/epub';
+import { checkEpub, zipEpub, type CheckItem } from '@/lib/epubCheck';
+import { toXhtml, isXml, drawCover, download } from '@/lib/epubBrowser';
 import css from './layout.module.css';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -78,6 +81,7 @@ export function LayoutScreen() {
   const [rendered, setRendered] = useState<Rendered | null>(null);
   const [outMode, setOutMode] = useState<OutputKind>('print');
   const [omsg, setOmsg] = useState('');
+  const [epubChecks, setEpubChecks] = useState<{ book: string; items: CheckItem[] } | null>(null);   // EPUB 자체 점검 결과
   const [spread, setSpread] = useState(true);
   const [buildMs, setBuildMs] = useState<BuildMs[] | null>(null);
   const [buildPick, setBuildPick] = useState<Record<string, boolean>>({});
@@ -414,6 +418,64 @@ export function LayoutScreen() {
     setRunning(false);
   }
 
+  // ---------- EPUB 전자책(서점용): 패키지만 있으면 됨(미리보기 필요 없음) ----------
+  async function makeEpub() {
+    if (!pkg || !curBook || running || !cur) return;
+    const book: BookInfo = { title: curBook.title, subtitle: curBook.cover?.subtitle || '', author_line: curBook.author_line || '', imprint: pkg?.imprint || '', isbn: curBook.isbn || '', colophon: curBook.colophon || {}, lang: (curBook.language || pkg?.lang) === 'en' ? 'en' : 'ko' };
+    setRunning(true); setEpubChecks(null);
+    try {
+      // 그림: 원래 이름 → 저장소 경로(수정본이 원본을 덮음, 불러오기와 같은 규칙) → 서명 주소 → 바이트
+      // figure_files·data-file 모두 HTML 이스케이프돼 있어 풀어서 씀(buildEpub과 같은 규칙)
+      const names: string[] = [...new Set<string>([...(pkg.figure_files || []).map((f: string) => unesc(f)), ...(pkg.chapters || []).flatMap((c: any) => c.blocks).flatMap((b: any) => [...String(b.html).matchAll(/data-file="([^"]+)"/g)].map(m => unesc(m[1])))])];
+      const pathOf = new Map<string, string>();
+      if (names.length && figs.length) {
+        const { data, error } = await sb.from('figure_images').select('filename,variant,storage_path').in('figure_id', figs.map(x => x.id));
+        if (error) throw new Error('그림 목록을 불러오지 못했습니다(' + error.message + ')');
+        (data || []).sort((a: any, b: any) => (a.variant === '수정본' ? 1 : 0) - (b.variant === '수정본' ? 1 : 0)).forEach((r: any) => pathOf.set(r.filename, r.storage_path));
+      }
+      const images = new Map<string, Uint8Array>(), missing: string[] = [];
+      const todo = names.filter(n => pathOf.has(n));
+      missing.push(...names.filter(n => !pathOf.has(n)));
+      setOmsg(`그림 받는 중… (0/${names.length})`);
+      const { data: urls } = todo.length ? await sb.storage.from('figure-images').createSignedUrls(todo.map(n => pathOf.get(n)!), 3600) : { data: [] as any[] };
+      let done = 0, next = 0;
+      const worker = async () => {
+        while (next < todo.length) {
+          const i = next++, url = urls?.[i]?.signedUrl;
+          try {
+            if (!url) throw new Error('no url');
+            const r = await fetch(url);
+            if (!r.ok) throw new Error(String(r.status));
+            images.set(todo[i], new Uint8Array(await r.arrayBuffer()));
+          } catch { missing.push(todo[i]); }
+          setOmsg(`그림 받는 중… (${++done + names.length - todo.length}/${names.length})`);
+        }
+      };
+      await Promise.all([0, 1, 2, 3].map(worker));
+
+      setOmsg('표지 그리는 중…');
+      let imageUrl = '', urlFailed = false;
+      try { imageUrl = await frontImageUrl(); } catch { urlFailed = true; }
+      const cover = await drawCover({ ...book, back_text: curBook.cover?.back_text || '', accent: curBook.cover?.accent || '', imageUrl });
+
+      const files = await buildEpub({
+        book, bookId: cur, chapters: pkg.chapters || [], css: themePkg(pkg, theme, bookAccent, keyCss).css, theme,
+        keyHits: matchKeyChapters(pkg.chapters || [], keys).hits, figureFiles: pkg.figure_files || [],
+        cover: cover.bytes, modified: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), toXhtml,
+      }, images);
+      const items = checkEpub(files, { missingImages: missing, isXml });
+      const bytes = await zipEpub(files);
+      download(bytes, `${String(curBook.title || 'book').replace(/[\\/:*?"<>|]/g, '_')}.epub`);   // 파일 이름에 못 쓰는 글자는 _
+      setEpubChecks({ book: cur, items });
+      const errs = items.filter(i => !i.ok && i.level === 'error').length;
+      const mb = (bytes.length / 1048576).toFixed(1);
+      setOmsg((cover.imageFailed || urlFailed ? '표지 그림을 불러오지 못해 글자만 있는 표지로 만들었습니다. ' : '') + (errs
+        ? `EPUB을 내려받았습니다(크기 ${mb} MB). 자체 점검 오류 ${errs}개를 먼저 고친 뒤 서점에 보내세요.`
+        : `EPUB을 내려받았습니다(크기 ${mb} MB). 서점에 보내기 전에 EPUBCheck 검사를 하세요.`));
+    } catch (e: any) { setOmsg('EPUB을 만들지 못했습니다: ' + e.message); }
+    setRunning(false);
+  }
+
   // 책 종류 기본값으로 되돌리기: 값만 바꿈(저장은 '설정 저장')
   function resetToKind() {
     const d = defaultsFor(curBook?.book_kind);
@@ -602,9 +664,12 @@ export function LayoutScreen() {
               <option value="print">인쇄용 POD 본문 PDF</option>
               <option value="ebook">PDF e-book</option>
               <option value="cover">표지 펼침면</option>
+              <option value="epub">EPUB 전자책(서점용)</option>
             </select>
-            <button className="btn" type="button" disabled={!rendered || stale || running || (outMode === 'cover' && !coverCalc)} onClick={makeOutput}>출력 만들기</button>
-            {!rendered && <span className="note">먼저 미리보기를 그려 주세요(그림 배치 계산 또는 현재 배치로 미리보기).</span>}
+            {outMode === 'epub'
+              ? <button className="btn" type="button" disabled={!(!!pkg && !!curBook && !running)} onClick={makeEpub}>EPUB 만들기</button>
+              : <button className="btn" type="button" disabled={!rendered || stale || running || (outMode === 'cover' && !coverCalc)} onClick={makeOutput}>출력 만들기</button>}
+            {!rendered && outMode !== 'epub' && <span className="note">먼저 미리보기를 그려 주세요(그림 배치 계산 또는 현재 배치로 미리보기).</span>}
             {rendered && !stale && outMode === 'cover' && !coverCalc && <span className="note">{COVER_NEED}</span>}
           </div>
           {outMode === 'cover' && coverCalc && (
@@ -614,7 +679,23 @@ export function LayoutScreen() {
               {coverCalc.mono && <><br />{MONO_NOTE}</>}
             </div>
           )}
-          {outMode !== 'cover' && inkOn && (
+          {outMode === 'epub' && epubChecks && epubChecks.book === cur && (
+            <div className="tbl">
+              <table>
+                <thead><tr><th>항목</th><th>결과</th><th>자세히</th></tr></thead>
+                <tbody>
+                  {epubChecks.items.map((it, i) => (
+                    <tr key={i}>
+                      <td>{it.name}</td>
+                      <td><span className={'pill ' + (it.ok ? 'ok' : it.level === 'error' ? 'bad' : 'warn')} style={!it.ok && it.level === 'error' ? { color: '#c00' } : undefined}>{it.ok ? '통과' : it.level === 'error' ? '오류' : '경고'}</span></td>
+                      <td style={!it.ok && it.level === 'error' ? { color: '#c00' } : undefined}>{it.detail || ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {outMode !== 'cover' && outMode !== 'epub' && inkOn && (
             <div className="note">
               {inkOn.inks === 2 ? INK2_NOTE + (inkOn.spot?.name || inkOn.spot?.hex) : INK1_NOTE}
               {inkOn.downgraded && <> · {INK_DOWN_NOTE}</>}
