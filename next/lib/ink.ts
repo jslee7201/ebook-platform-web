@@ -121,3 +121,9 @@ export function isBrightSpot(hex: string): boolean {
   const c = parseColor(hex);
   return !!c && (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255 >= 0.75;
 }
+
+/** 마스크로 그린 아이콘(가는 선, 예: 건강 테마 소제목 뇌 아이콘)의 바탕색.
+ *  1도에서 회색으로 바꾸면 인쇄 망점 때문에 가는 선이 흐려지므로 먹 100%로. 2도·4도는 일반 규칙(null). */
+export function maskIconColor(ink: Ink): string | null {
+  return ink.inks === 1 ? 'rgb(0, 0, 0)' : null;
+}

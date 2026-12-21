@@ -1,5 +1,5 @@
 // 렌더가 끝난 문서(Paged.js iframe)에 도수 색 규칙을 적용 — DOM 함수.
-import { figureRisk, isInkColor, mapColor, type Ink } from './ink.ts';
+import { figureRisk, isInkColor, mapColor, maskIconColor, type Ink } from './ink.ts';
 
 export type InkResult = { changed: number; residual: { what: string; value: string }[] };
 export type FigureRisk = { no: string; caption: string; status: 'suspect' | 'ok' | 'unreadable' };
@@ -31,7 +31,7 @@ function hasGraphic(bg: string): boolean {
   return /gradient\(|url\(/i.test(bg);
 }
 
-type Rec = { el: Element; props: [string, string][]; pseudos: { ps: string; props: [string, string][] }[] };
+type Rec = { el: Element; props: [string, string][]; pseudos: { ps: string; props: [string, string][]; icon: boolean }[] };
 
 export function applyInk(doc: Document, ink: Ink): InkResult {
   const out: InkResult = { changed: 0, residual: [] };
@@ -71,7 +71,8 @@ export function applyInk(doc: Document, ink: Ink): InkResult {
         if (ps !== '::marker') { const ct = pcs.getPropertyValue('content'); if (!ct || ct === 'none' || ct === 'normal') continue; }
         const pp: [string, string][] = [];
         for (const p of ps === '::marker' ? ['color'] : COLOR_PROPS) need(pcs, p, pp);
-        if (pp.length) rec.pseudos.push({ ps, props: pp });
+        const mask = pcs.getPropertyValue('mask-image') || pcs.getPropertyValue('-webkit-mask-image');
+        if (pp.length) rec.pseudos.push({ ps, props: pp, icon: /url\(/i.test(mask) });
         const pbg = pcs.getPropertyValue('background-image');
         if (hasGraphic(pbg)) addResidual(describe(el, ps) + ' background-image', 'background-image', pbg);
       }
@@ -98,10 +99,10 @@ export function applyInk(doc: Document, ink: Ink): InkResult {
       if (v) { (el as HTMLElement).style.setProperty(prop, v, 'important'); out.changed++; if (!isInkColor(v, ink)) addResidual(describe(el) + ' ' + prop, prop, v); }
       else addResidual(describe(el) + ' ' + prop, prop, cur); // oklch·lab·color-mix·url(#…) 등 읽지 못한 색
     }
-    for (const { ps, props } of rec.pseudos) {
+    for (const { ps, props, icon } of rec.pseudos) {
       const decl: string[] = [];
       for (const [prop, cur] of props) {
-        const v = mapColor(cur, ink);
+        const v = (icon && prop === 'background-color' && maskIconColor(ink)) || mapColor(cur, ink);
         if (v) { decl.push(`${prop}:${v}!important`); out.changed++; }
         else addResidual(describe(el, ps) + ' ' + prop, prop, cur);
       }
