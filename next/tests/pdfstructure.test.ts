@@ -12,7 +12,7 @@ function apply(blocks: PdfBlock[], ps: BlockPatch[]): PdfBlock[] {
   });
 }
 
-test('isPdfName·PDF_TYPES', () => {
+test('PDF 파일 이름 확인과 구조 이름표 (isPdfName·PDF_TYPES)', () => {
   assert.equal(isPdfName('a.PDF'), true);
   assert.equal(isPdfName('a.docx'), false);
   assert.equal(PDF_TYPES.part, '부');

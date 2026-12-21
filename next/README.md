@@ -17,6 +17,8 @@ Windows에서만 WASM 컴파일러(`@next/swc-wasm-nodejs`)와 webpack으로 실
 
 ## 시험
 
+어떤 파일에 시험이 몇 개 있는지는 [TESTING.md](TESTING.md)에 있습니다.
+
 ```
 npm test                  # 단위 시험 (tests/*.test.ts)
 npm run test:integration  # 통합 시험 (tests/integration/)
