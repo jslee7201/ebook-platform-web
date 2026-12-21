@@ -1,16 +1,16 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-export const metadata: Metadata = { title: '인쇄소용 PDF 준비: Ghostscript 설치' };
+export const metadata: Metadata = { title: '출력 준비: Ghostscript와 EPUBCheck 설치' };
 
-// 인쇄소용 PDF(CMYK 변환)를 만들 PC에 Ghostscript를 까는 안내. 정적 화면(로그인 없이 열림).
+// 인쇄소용 PDF(CMYK 변환)용 Ghostscript, 전자책(EPUB) 검사용 Java·EPUBCheck를 까는 안내. 정적 화면(로그인 없이 열림).
 const step = { margin: '.4em 0' } as const;
 
 export default function Page() {
   return (
     <main>
       <section className="card">
-        <h1>인쇄소용 PDF 준비: Ghostscript 설치</h1>
+        <h1>출력 준비: Ghostscript와 EPUBCheck 설치</h1>
         <p className="muted" style={{ margin: 0 }}>
           조판 화면의 인쇄용 PDF는 화면용 색(RGB)입니다. 인쇄소에 넘기려면 인쇄용 색(CMYK)으로 바꿔야 하고, 이 변환에 무료 프로그램 <b>Ghostscript</b>가 필요합니다.
           인쇄소용 PDF를 만들 컴퓨터에 <b>한 번만</b> 설치하면 됩니다. 설치에는 <b>관리자 권한</b>이 필요합니다.
@@ -60,6 +60,38 @@ export default function Page() {
           <tr><td>관리자 비밀번호를 물음</td><td>회사 PC 보안 정책</td><td>전산 담당자에게 설치 요청</td></tr>
         </tbody></table></div>
         <p className="note" style={{ margin: 0 }}>Ghostscript는 AGPL 라이선스 무료 프로그램입니다. 사내에서 PDF를 변환하는 데 쓰는 것은 문제없습니다.</p>
+      </section>
+
+      <section className="card">
+        <h2>전자책(EPUB) 검사: Java와 EPUBCheck 설치</h2>
+        <p className="muted" style={{ margin: 0 }}>
+          조판 화면에서 내려받은 EPUB 파일이 서점 규격에 맞는지 <b>EPUBCheck</b>(W3C 공식 검사 도구)로 확인합니다. EPUBCheck는 Java 프로그램이라 <b>Java</b>도 필요합니다.
+          검사할 컴퓨터에 <b>한 번만</b> 설치하면 됩니다.
+        </p>
+        <ol>
+          <li style={step}>웹 브라우저에서 <b>adoptium.net/temurin/releases</b> 를 엽니다(Eclipse Temurin 공식 사이트).</li>
+          <li style={step}>운영체제 <b>Windows</b>, 아키텍처 <b>x64</b>, 종류 <b>JRE</b>, 버전은 <b>LTS</b>(가장 큰 LTS 번호)로 고르고 <code>.msi</code> 설치 파일을 내려받아 두 번 누릅니다.</li>
+          <li style={step}>설치 창에서 <b>Next</b>를 눌러 가다가 <b>Set JAVA_HOME variable</b>과 <b>Add to PATH</b> 항목이 있으면 켜고 <b>Install → Finish</b>를 누릅니다.</li>
+          <li style={step}>PowerShell을 <b>새로</b> 열고 <code>java -version</code> 을 입력합니다. <code>openjdk version &quot;…&quot;</code> 처럼 버전이 나오면 Java가 설치된 것입니다.</li>
+          <li style={step}>웹 브라우저에서 <b>github.com/w3c/epubcheck/releases</b> 를 열고 가장 위(최신) 항목의 <b>Assets</b>에서 <code>epubcheck-x.y.z.zip</code> 을 내려받습니다.</li>
+          <li style={step}>zip 파일을 <b>마우스 오른쪽 버튼 → 모두 압축 풀기</b>로 풀되, 위치는 <code>%USERPROFILE%\tools</code> 폴더(없으면 만듭니다)로 합니다. 그러면 <code>%USERPROFILE%\tools\epubcheck-x.y.z\epubcheck.jar</code> 파일이 생깁니다. 압축 풀기 창에서 폴더가 한 겹 더 생기지 않았는지(<code>epubcheck-x.y.z\epubcheck-x.y.z\…</code>) 확인하세요.</li>
+          <li style={step}>PowerShell에서 아래 명령으로 파일이 있는지 확인합니다. 경로가 한 줄 나오면 됩니다.
+            <pre style={{ margin: '.4em 0' }}><code>Get-ChildItem &quot;$env:USERPROFILE\tools\epubcheck*\epubcheck.jar&quot;</code></pre>
+          </li>
+        </ol>
+        <h3>검사하는 방법</h3>
+        <ol>
+          <li style={step}>조판 화면에서 EPUB을 내려받습니다(예: <code>책.epub</code>).</li>
+          <li style={step}>PowerShell에서 프로젝트 폴더로 이동해 아래 명령을 실행합니다.
+            <pre style={{ margin: '.4em 0' }}><code>powershell -ExecutionPolicy Bypass -File 4단계_조판\EPUB검사.ps1 -In &quot;책.epub&quot;</code></pre>
+          </li>
+          <li style={step}>끝에 <code>오류 0개 · 경고 N개</code> 가 나오면 통과입니다. 오류가 있으면 코드·파일·줄이 표로 나오고 종료 코드 1로 끝납니다. jar를 다른 곳에 두었다면 <code>-Jar &quot;경로\epubcheck.jar&quot;</code> 를 덧붙입니다.</li>
+        </ol>
+        <div className="tbl"><table><thead><tr><th>나온 메시지</th><th>원인</th><th>해결</th></tr></thead><tbody>
+          <tr><td><code>Java를 찾지 못했습니다</code></td><td>Java 미설치, 또는 설치 전에 연 PowerShell</td><td>위 1~4번으로 설치한 뒤 PowerShell을 새로 열어 <code>java -version</code> 확인</td></tr>
+          <tr><td><code>epubcheck.jar를 찾지 못했습니다</code></td><td>zip을 다른 폴더에 풀었거나 폴더가 한 겹 더 생김</td><td><code>%USERPROFILE%\tools\epubcheck-x.y.z\epubcheck.jar</code> 위치로 옮기거나 <code>-Jar</code>로 경로 지정</td></tr>
+        </tbody></table></div>
+        <p className="note" style={{ margin: 0 }}>Eclipse Temurin과 EPUBCheck는 모두 무료 오픈소스 프로그램입니다.</p>
       </section>
 
       <p className="note"><Link href="/">← 대시보드로</Link></p>
