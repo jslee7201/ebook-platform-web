@@ -24,3 +24,6 @@ test('확인 완료였어도 새 확인 필요 지시문이 생기면 확인 중
 test('PDF 쪽 수를 모르면(0) 쪽 확인으로 완료되지 않음', () => {
   assert.equal(convertStatus({ ...base, numPages: 0, reviewed: 0 }), '변환됨');
 });
+test('다시 변환해도 모든 쪽을 확인했으면 확인 완료', () => {
+  assert.equal(convertStatus({ ...base, prev: '확인 완료', reconverted: true, reviewed: 10 }), '확인 완료');
+});
