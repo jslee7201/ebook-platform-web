@@ -248,7 +248,12 @@ test('앞부분 그림: 첫 부 앞에 번호 순서로', () => {
   assert.ok(!p.unplaced_figures.includes('앞-1') && !p.unplaced_figures.includes('앞-2'));
   assert.ok(p.css.includes('figure.fullpage'));
   assert.ok(p.css.includes('.book:not(.memo) figure.fullpage img{'));
-  assert.ok(p.css.includes('max-height:calc(var(--pagedjs-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 8mm)'));
+  // 인쇄 출력에서는 --pagedjs-height에 재단 여백이 들어가 그림이 넘침 → 재단 여백 없는 쪽 상자 높이로
+  assert.ok(p.css.includes('max-height:calc(var(--pagedjs-pagebox-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 10mm)'));
+  assert.ok(!p.css.includes('var(--pagedjs-height'));
+  // 왼쪽 쪽 시작은 그림이 아니라 앞부분 장 자체에(그림에 두면 장 나눔 뒤에 한 번 더 나뉨)
+  assert.ok(p.css.includes('.book article.chapter:has(> .front-open){break-before:left}'));
+  assert.ok(p.css.includes('.book figure#front-1{break-before:auto}'));
   assert.ok(!p.css.includes('height:100%'));
   assert.ok(!/\([^)]*,[^)]*\)\s*\{/.test(p.css.split('figure.fullpage')[1] || ''));
 });

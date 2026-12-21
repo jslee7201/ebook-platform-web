@@ -26,9 +26,10 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
   const FRONT_CSS = `
 .book .front-open{display:none}
 .book figure.fullpage{break-before:page;break-inside:avoid;margin:0;text-align:center}
-.book figure.fullpage img{display:block;margin:0 auto;width:100%;height:auto;object-fit:contain;max-height:calc(var(--pagedjs-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 8mm)}
-.book:not(.memo) figure.fullpage img{width:100%;height:auto;object-fit:contain;max-height:calc(var(--pagedjs-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 8mm)}
-.book figure#front-1{break-before:left}`;
+.book figure.fullpage img{display:block;margin:0 auto;width:100%;height:auto;object-fit:contain;max-height:calc(var(--pagedjs-pagebox-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 10mm)}
+.book:not(.memo) figure.fullpage img{width:100%;height:auto;object-fit:contain;max-height:calc(var(--pagedjs-pagebox-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 10mm)}
+.book article.chapter:has(> .front-open){break-before:left}
+.book figure#front-1{break-before:auto}`;
   const EN_FONTS = '<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&family=Noto+Serif:wght@400;700&family=Noto+Sans+SC:wght@400;700&family=Noto+Serif+SC:wght@400;700&display=swap" rel="stylesheet">';
 
   // fig.no 'S2-F1' → 장 2, 본문 표기 '1' / 'S3-F2-4' → '2-4'
