@@ -141,7 +141,14 @@ export function epubCss(css: string): string {
   return cleanCss(stripComments(css)) +
     '.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}' +
     '.key-mark{margin:0 0 .6em;font-weight:700;font-size:.9em;color:var(--accent,#333)}' +
-    'img{max-width:100%;height:auto}';
+    'img{max-width:100%;height:auto}' +
+    // 차례·표제지 제목은 장 제목이 아님: 테마의 장 제목 장식(h1::after 막대)·크기 빼기
+    'html .book nav#toc h1{font-size:1.5em;margin:0 0 1em;color:inherit}' +
+    'html .book nav#toc h1::after{content:none;display:none}' +
+    'html .book section.fm-title h1.fm-t{text-align:center;color:inherit}' +
+    'html .book section.fm-title h1.fm-t::after{content:none;display:none}' +
+    // 받지 못한 그림·원격 그림 자리: 대체 글을 점선 상자로
+    '.book .img-missing,.book .img-remote{display:block;margin:1em 0;padding:.8em 1em;border:1px dashed #999;color:#555;font-size:.9em;text-align:center;text-indent:0}';
 }
 
 // ---------- 이름·형식 ----------
