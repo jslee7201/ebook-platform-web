@@ -99,6 +99,7 @@ function Dashboard() {
             ))}
         </ul>
         <p className="note" style={{ margin: 0 }}>저자에게는 로그인 없이 열리는 <Link href="/author-guide">저자 원고 작성 가이드</Link>를 보내 주세요.</p>
+        <p className="note" style={{ margin: 0 }}>인쇄소용 PDF·전자책(EPUB) 검사를 할 컴퓨터에는 먼저 <Link href="/print-setup">출력 준비 안내</Link>대로 Ghostscript와 EPUBCheck를 설치하세요.</p>
       </section>
     </section>
   );

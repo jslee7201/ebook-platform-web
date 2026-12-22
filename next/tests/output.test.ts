@@ -136,6 +136,10 @@ test('matchKeyChapters: 같은 제목 둘 다', () => {
   const ch = [{ id: 'S1', title: 'A' }, { id: 'S2', title: 'A' }];
   assert.deepEqual(matchKeyChapters(ch, [{ title: 'A', band: 'a' }]).hits.map(h => h.id), ['S1', 'S2']);
 });
+test('matchKeyChapters: 설정 순서와 상관없이 책 순서로', () => {
+  const ch = [{ id: 'S4', title: 'A' }, { id: 'S5', title: 'B' }, { id: 'S13', title: 'C' }];
+  assert.deepEqual(matchKeyChapters(ch, [{ title: 'C', band: 'c' }, { title: 'A', band: 'a' }]).hits.map(h => h.id), ['S4', 'S13']);
+});
 test('matchKeyChapters: 못 찾음', () => {
   assert.deepEqual(matchKeyChapters([{ id: 'S1', title: 'A' }], [{ title: 'B', band: 'b' }]), { hits: [], missing: ['B'] });
 });
@@ -147,7 +151,18 @@ test('keyBandCss: 이름 있는 쪽과 띠', () => {
   assert.ok(css.includes('content:"3S 그리고 119"'));
   assert.ok(css.includes('width:calc(8mm + var(--pagedjs-bleed-right, 0mm))'));
   assert.ok(css.includes('writing-mode:vertical-rl') && css.includes('print-color-adjust:exact'));
+  // 덮은 책 옆면에서 보이게: 진한 강조색 바탕 + 흰 글씨
+  assert.ok(css.includes('background:var(--accent);color:#fff'));
   assert.equal(keyBandCss([]), '');
+});
+test('keyBandCss: 계단식 탭(장마다 높이를 나눠 차례로 아래로)', () => {
+  const css = keyBandCss([{ id: 'S4', band: 'a' }, { id: 'S5', band: 'b' }, { id: 'S13', band: 'c' }]);
+  const rule = (id: string) => css.split('}').find(r => r.startsWith(`.pagedjs_kc-${id}_page.pagedjs_right_page .pagedjs_sheet::after`))!;
+  assert.match(rule('S4'), /top:calc\(12mm \+ \(100% - 24mm\) \* 0 \/ 3\)/);
+  assert.match(rule('S5'), /top:calc\(12mm \+ \(100% - 24mm\) \* 1 \/ 3\)/);
+  assert.match(rule('S13'), /top:calc\(12mm \+ \(100% - 24mm\) \* 2 \/ 3\)/);
+  assert.match(rule('S4'), /height:min\(70mm, calc\(\(100% - 24mm\) \/ 3 - 2mm\)\)/);
+  assert.ok(!/bottom:0/.test(rule('S4')));
 });
 test('keyBandCss: 띠 글자 따옴표·역슬래시 이스케이프', () => {
   const css = keyBandCss([{ id: 'S1', band: 'a"b\\c\nd' }]);

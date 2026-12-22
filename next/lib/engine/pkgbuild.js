@@ -18,6 +18,7 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
 .book aside.video .vs{font-size:.85em;color:var(--muted)}
 .book .chap-open .by{display:block;font-size:.55em;font-weight:400;color:var(--muted);margin-top:.4em}`;
   const SPLIT_CSS = `
+.book>.cover p:first-of-type{display:none}
 .book .scene-break{text-align:center;text-indent:0;margin:1.2em 0;letter-spacing:.4em;color:var(--muted)}
 .book .part-open{text-align:center;padding-top:30%;break-before:page;break-after:page}
 .book .part-open h1{margin-top:.4em}
@@ -26,9 +27,10 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
   const FRONT_CSS = `
 .book .front-open{display:none}
 .book figure.fullpage{break-before:page;break-inside:avoid;margin:0;text-align:center}
-.book figure.fullpage img{display:block;margin:0 auto;width:100%;height:auto;object-fit:contain;max-height:calc(var(--pagedjs-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 8mm)}
-.book:not(.memo) figure.fullpage img{width:100%;height:auto;object-fit:contain;max-height:calc(var(--pagedjs-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 8mm)}
-.book figure#front-1{break-before:left}`;
+.book figure.fullpage img{display:block;margin:0 auto;width:100%;height:auto;object-fit:contain;max-height:calc(var(--pagedjs-pagebox-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 10mm)}
+.book:not(.memo) figure.fullpage img{width:100%;height:auto;object-fit:contain;max-height:calc(var(--pagedjs-pagebox-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 10mm)}
+.book article.chapter:has(> .front-open){break-before:left}
+.book figure#front-1{break-before:auto}`;
   const EN_FONTS = '<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&family=Noto+Serif:wght@400;700&family=Noto+Sans+SC:wght@400;700&family=Noto+Serif+SC:wght@400;700&display=swap" rel="stylesheet">';
 
   // fig.no 'S2-F1' → 장 2, 본문 표기 '1' / 'S3-F2-4' → '2-4'
@@ -132,9 +134,9 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
     });
     // 앞부분 전면 그림(앞-N): 제목 없는 장으로 첫 부 앞(부가 없으면 맨 앞)에
     const frontFigs = (figures || []).map(f => ({ f, m: /^앞-(\d+)$/.exec(normNo(f.no)) })).filter(x => x.m).sort((a, b) => +a.m[1] - +b.m[1]).map(x => x.f);
-    const frontBlocks = [];
+    const frontBlocks = [], emptyFront = [];   // emptyFront: 파일이 없어 뺀 앞부분 그림 번호(조판 화면에 알림)
     frontFigs.forEach(f => {
-      const fl = f.source_files || []; if (!fl.length) return;
+      const fl = f.source_files || []; if (!fl.length) { emptyFront.push(f.no); return; }
       const n = frontBlocks.length + 1;
       frontBlocks.push({ tag: 'figure', html: `<figure class="fullpage" id="front-${n}">${fl.map(fn => `<img data-file="${esc(fn)}" src="" alt="앞부분 그림 ${n}"/>`).join('')}</figure>`, fig: null });
     });
@@ -148,7 +150,7 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
       sizes: template.sizes, page_css: template.page_css,
       css: template.css + (chapters.some(c => c.kind != null || c.chapLabel !== undefined || c.title != null) ? SPLIT_CSS : '') + (frontBlocks.length ? FRONT_CSS : '') + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
       cite: lang === 'en' ? { pattern: '(?:Figure|Fig\\.?)\\s*(\\d+(?:-\\d+)?)' } : null,
-      chapters: outCh, figure_files: files,
+      chapters: outCh, figure_files: files, empty_front_figures: emptyFront,
       unplaced_figures: (figures || []).filter(f => { if (foundNos.has(normNo(f.no)) || /^앞-\d+$/.test(normNo(f.no))) return false; const p = figParts(f.no); return !(p && plainChNos.has(p.ch)); }).map(f => f.no),
       built_from: 'site:structured_blocks', built_at: new Date().toISOString()
     };

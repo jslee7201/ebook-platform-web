@@ -248,7 +248,12 @@ test('앞부분 그림: 첫 부 앞에 번호 순서로', () => {
   assert.ok(!p.unplaced_figures.includes('앞-1') && !p.unplaced_figures.includes('앞-2'));
   assert.ok(p.css.includes('figure.fullpage'));
   assert.ok(p.css.includes('.book:not(.memo) figure.fullpage img{'));
-  assert.ok(p.css.includes('max-height:calc(var(--pagedjs-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 8mm)'));
+  // 인쇄 출력에서는 --pagedjs-height에 재단 여백이 들어가 그림이 넘침 → 재단 여백 없는 쪽 상자 높이로
+  assert.ok(p.css.includes('max-height:calc(var(--pagedjs-pagebox-height, 225mm) - var(--pagedjs-margin-top, 20mm) - var(--pagedjs-margin-bottom, 20mm) - 10mm)'));
+  assert.ok(!p.css.includes('var(--pagedjs-height'));
+  // 왼쪽 쪽 시작은 그림이 아니라 앞부분 장 자체에(그림에 두면 장 나눔 뒤에 한 번 더 나뉨)
+  assert.ok(p.css.includes('.book article.chapter:has(> .front-open){break-before:left}'));
+  assert.ok(p.css.includes('.book figure#front-1{break-before:auto}'));
   assert.ok(!p.css.includes('height:100%'));
   assert.ok(!/\([^)]*,[^)]*\)\s*\{/.test(p.css.split('figure.fullpage')[1] || ''));
 });
@@ -265,10 +270,26 @@ test('앞부분 그림: 파일 없는 것은 뺌', () => {
   assert.match(f0.blocks[0].html, /b\.png/);
   const none = buildF(frontCh(), [fr('앞-1', [])]);
   assert.ok(!none.chapters.some((c: { id: string }) => c.id === 'F0'));
+  // 뺀 것은 알림용 목록에(조용히 사라지지 않게)
+  assert.deepEqual(p.empty_front_figures, ['앞-1']);
+  assert.deepEqual(none.empty_front_figures, ['앞-1']);
+});
+
+test('앞부분 그림이 모두 파일이 있으면 빈 목록', () => {
+  const p = buildF(frontCh(), [fr('앞-1', ['a.png'])]);
+  assert.deepEqual(p.empty_front_figures, []);
 });
 
 test('앞부분 그림이 없으면 패키지 그대로', () => {
   const p = buildF(frontCh(), []);
   assert.ok(!p.chapters.some((c: { id: string }) => c.id === 'F0'));
   assert.ok(!p.css.includes('figure.fullpage'));
+});
+
+test('장 나눈 책: 미리보기 표지의 장 목록 줄(내부 순번이라 0장 등이 보임)을 숨김', () => {
+  const pk = buildF(splitCh([B(1, 'para', '글')]), []);
+  assert.ok(pk.css.includes('.book>.cover p:first-of-type{display:none}'));
+  // 원고 하나 = 장 하나인 책(장 나누기 안 거침)은 그대로
+  const plain = PkgBuild.build({ template: tpl, book: { title: 'T' }, lang: 'ko', chapters: [{ id: 'S1', no: 1, blocks: [B(1, 'h1', '제목'), B(2, 'para', '글')] }], figures: [], videos: [], qrBase: '' } as never);
+  assert.ok(!plain.css.includes('.book>.cover p:first-of-type{display:none}'));
 });

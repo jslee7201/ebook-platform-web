@@ -1,6 +1,6 @@
 // 책 종류와 종류별 조판 기본값 (순수 함수, 테스트 대상)
 export type BookKind = 'professional' | 'textbook' | 'essay' | 'general' | 'practical';
-export type OutputKind = 'print' | 'ebook' | 'cover';
+export type OutputKind = 'print' | 'ebook' | 'cover' | 'epub';
 export type KindDefaults = {
   template: '학습서' | '일반';
   theme: 'medical' | 'classic' | 'modern' | 'health' | 'essay';
