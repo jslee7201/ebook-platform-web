@@ -47,7 +47,7 @@ test('mapColor 2도: 연한 상자 바탕은 별색 옅은 농도, 회색은 회
   const g = parseColor(mapColor('rgb(217, 221, 229)', TWO)!)!;
   assert.ok(Math.abs(g.r - g.b) <= 1);
 });
-test('isInkColor', () => {
+test('인쇄 잉크로 쓸 수 있는 색인지 판단 (isInkColor)', () => {
   assert.equal(isInkColor('rgba(0, 0, 0, 0.5)', ONE), false);
   assert.equal(isInkColor('rgb(10, 10, 10)', ONE), true);
   assert.equal(isInkColor('rgb(10, 10, 20)', ONE), false);

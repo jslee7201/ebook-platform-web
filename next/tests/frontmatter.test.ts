@@ -3,22 +3,22 @@ import assert from 'node:assert/strict';
 import { tocHtml, frontMatterHtml, headingText } from '../lib/frontmatter.ts';
 
 const hs = [{ level: 1, text: '1장 <뼈> & 관절', page: 3, id: 'ch1' }, { level: 2, text: '1.1 개요', page: 4, id: null }] as const;
-test('toc escapes and numbers', () => { const h = tocHtml([...hs], 'ko'); assert.ok(h.includes('1장 &lt;뼈&gt; &amp; 관절')); assert.ok(h.includes('href="#ch1"')); assert.ok(/1\.1 개요[\s\S]*4/.test(h)); assert.ok(!h.includes('href="#null"')); });
-test('colophon omits empty fields', () => { const h = frontMatterHtml({ title: 'T', lang: 'ko', isbn: '9780306406157', colophon: { edition: '1판', price: '' } }, []); assert.ok(h.includes('1판')); assert.ok(h.includes('9780306406157')); assert.ok(!h.includes('정가')); });
-test('title escaped', () => assert.ok(frontMatterHtml({ title: 'A "B" <C>', lang: 'en' }, []).includes('A &quot;B&quot; &lt;C&gt;')));
+test('차례: 특수문자 이스케이프, 링크와 쪽 번호', () => { const h = tocHtml([...hs], 'ko'); assert.ok(h.includes('1장 &lt;뼈&gt; &amp; 관절')); assert.ok(h.includes('href="#ch1"')); assert.ok(/1\.1 개요[\s\S]*4/.test(h)); assert.ok(!h.includes('href="#null"')); });
+test('판권: 빈 항목은 빼고 넣는다', () => { const h = frontMatterHtml({ title: 'T', lang: 'ko', isbn: '9780306406157', colophon: { edition: '1판', price: '' } }, []); assert.ok(h.includes('1판')); assert.ok(h.includes('9780306406157')); assert.ok(!h.includes('정가')); });
+test('속표지 제목의 특수문자를 이스케이프한다', () => assert.ok(frontMatterHtml({ title: 'A "B" <C>', lang: 'en' }, []).includes('A &quot;B&quot; &lt;C&gt;')));
 
-test('front matter order: title, colophon, toc', () => {
+test('앞부분 순서: 속표지 → 판권 → 차례', () => {
   const h = frontMatterHtml({ title: 'T', lang: 'ko' }, [...hs]);
   assert.ok(h.indexOf('fm-title') < h.indexOf('fm-colophon') && h.indexOf('fm-colophon') < h.indexOf('fm-toc'));
 });
-test('english labels and imprint fallback', () => {
+test('영어 책은 영어 이름표를 쓰고, 출판사는 imprint 값으로 채운다', () => {
   const h = frontMatterHtml({ title: 'T', lang: 'en', imprint: 'P & Co', colophon: { price: '$10', copyright_note: 'All rights <reserved>' } }, []);
   assert.ok(h.includes('Price')); assert.ok(h.includes('Imprint')); assert.ok(h.includes('P &amp; Co'));
   assert.ok(h.includes('All rights &lt;reserved&gt;')); assert.ok(!h.includes('정가'));
   assert.ok(tocHtml([], 'en').includes('Contents'));
 });
 
-test('toc part entry gets toc-part class', () => {
+test('차례의 부 항목에는 toc-part 클래스가 붙는다', () => {
   const h = tocHtml([{ level: 1, text: '1부 원인', page: 3, id: 'P1', part: true }, { level: 1, text: '두 가지', page: 5, id: 'S1' }], 'ko');
   assert.ok(h.includes('<li class="toc-1 toc-part">'));
   assert.ok(h.includes('<li class="toc-1">'));

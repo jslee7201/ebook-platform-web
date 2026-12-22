@@ -11,7 +11,7 @@ const cap = (seq: number, page: number, no: string, bbox: Box | null, order = se
   ({ seq, page, type, text: `[그림 ${no}] 설명 ${no}`, bbox, order });
 const keys = (xs: PageImage[]) => xs.map((i) => i.key);
 
-test('parseCaption·normNo', () => {
+test('그림 설명에서 번호·내용 읽기, 번호 표기 통일 (parseCaption·normNo)', () => {
   assert.deepEqual(parseCaption('[그림 1-1] 어느 휴일 당직'), { no: '1-1', caption: '어느 휴일 당직' });
   assert.deepEqual(parseCaption('[그림 연구 이야기 2-1] 1,452장'), { no: '연구 이야기 2-1', caption: '1,452장' });
   assert.equal(normNo(' 1–1 '), '1-1');
@@ -28,7 +28,7 @@ test('captionsOf: skip 제외', () => {
   assert.equal(r[0].seq, 1);
 });
 
-test('keepImage', () => {
+test('너무 작은 이미지는 그림에서 뺀다 (keepImage)', () => {
   assert.equal(keepImage(img(1, 'a', box(0, 0, 0.5, 0.5))), true);
   assert.equal(keepImage({ page: 1, key: 'a', box: box(0, 0, 0.5, 0.5), pxW: 140, pxH: 800 }), false);
   assert.equal(keepImage({ page: 1, key: 'a', box: box(0, 0, 0.1, 0.2), pxW: 800, pxH: 800 }), false); // 2%
@@ -131,13 +131,13 @@ test('상자 없는 설명은 쪽 맨 아래, order로 구분', () => {
   assert.equal(p.noImage[0].no, '1-2');
 });
 
-test('fileNameFor', () => {
+test('그림 번호로 파일 이름 만들기 (fileNameFor)', () => {
   assert.equal(fileNameFor('1-1', 1), 'PDF-1-1-1.jpg');
   assert.equal(fileNameFor('연구 이야기 2-1', 1), 'PDF-연구이야기2-1-1.jpg');
   assert.equal(fileNameFor('1–2', 3), 'PDF-1-2-3.jpg');
 });
 
-test('mergeSourceFiles·staleFiles', () => {
+test('원본 파일 목록 합치기와 더 안 쓰는 PDF 그림 찾기 (mergeSourceFiles·staleFiles)', () => {
   const ex = ['S1.png', 'PDF-1-1-1.jpg', 'PDF-1-1-2.jpg'];
   assert.deepEqual(mergeSourceFiles(ex, ['PDF-1-1-1.jpg']), ['S1.png', 'PDF-1-1-1.jpg']);
   assert.deepEqual(staleFiles(ex, ['PDF-1-1-1.jpg']), ['PDF-1-1-2.jpg']);
