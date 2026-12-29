@@ -49,12 +49,12 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="config.js?v=2"></script>
 <script src="nav.js?v=2"></script>
-<script src="pdfconvert.js?v=4"></script>
+<script src="pdfconvert.js?v=5"></script>
 <script src="notesplit.js?v=2"></script>
 <script>
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const $ = id => document.getElementById(id);
-const TN = { heading: '제목', para: '본문', caption: '캡션', label: '그림 속 글자', list: '목록', drop: '버림' };
+const TN = { heading: '제목', para: '본문', caption: '캡션', label: '그림 속 글자', list: '목록', table: '표', drop: '버림' };
 let msRow = null, pdf = null, blocks = [], page = 1, sel = null, dirty = false, reviewed = new Set();
 
 async function loadMsList() {
@@ -130,7 +130,7 @@ $('save').onclick = async () => {
     blocks = ns.blocks;
     let r = await sb.from('structured_blocks').delete().eq('manuscript_id', msRow.id); if (r.error) throw r.error;
     for (let i = 0; i < blocks.length; i += 200) {
-      r = await sb.from('structured_blocks').insert(blocks.slice(i, i + 200).map(b => ({ manuscript_id: msRow.id, seq: b.seq, page: b.page, type: b.type, text: b.text, bbox: b.bbox || null, flags: b.flags || [], edited: !!b.edited })));
+      r = await sb.from('structured_blocks').insert(blocks.slice(i, i + 200).map(b => ({ manuscript_id: msRow.id, seq: b.seq, page: b.page, type: b.type, text: b.text, bbox: b.bbox || null, flags: b.flags || [], edited: !!b.edited, meta: b.type === 'table' ? PdfConvert.tableMeta(b.text) : b.meta || null })));
       if (r.error) throw r.error;
     }
     if (ns.notes.length) { r = await sb.from('manuscript_notes').insert(ns.notes.map(n => ({ ...n, manuscript_id: msRow.id, detector_version: NoteSplit.version }))); if (r.error) throw r.error; }
