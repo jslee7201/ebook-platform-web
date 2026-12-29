@@ -49,6 +49,25 @@ export function classifyPdf(input: PdfBlock[]): BlockPatch[] {
   const verdict: (Verdict | null)[] = new Array(n).fill(null);
   const newText: (string | null)[] = new Array(n).fill(null);
 
+  // 0) 장 하나짜리 원고(번역서를 장마다 나눈 PDF): 첫 쪽 본문 앞에 '제목'과 숫자뿐인 줄이 나란히 있으면
+  //    그 제목이 장. 다른 부·장·목차 제목이 있으면 책 전체 원고로 보고 쓰지 않음
+  let single = false;
+  if (n && !blocks.some((_, i) => isOrigHeading(i) && [RE_PART, RE_CHAPTER, RE_TOC].some(r => r.test(clean(oText[i])))) && !blocks.some(b => b.type === 'part' || (b.confirmed_at && b.type === 'h1'))) {
+    const top: number[] = [];
+    for (let i = 0; i < n && isOrigHeading(i) && blocks[i].page === 1; i++) top.push(i);
+    const no = top.find(i => /^\d{1,2}$/.test(clean(oText[i])));
+    const title = top.find(i => i !== no);
+    if (no !== undefined && title !== undefined && Math.min(no, title) === 0 && Math.abs(no - title) === 1) {
+      single = true;
+      const t = clean(oText[title]);
+      verdict[title] = { type: 'h1', rule: 'PDF: 장 제목(첫 쪽)', conf: '중간' };
+      if (/[가-힣]/.test(t)) newText[title] = `${+clean(oText[no])}장 ${t}`;
+      verdict[no] = { type: 'skip', rule: 'PDF: 장 번호', conf: '중간' };
+      const sub = Math.max(no, title) + 1;   // 바로 다음 줄이 영문 제목이면(번역서의 원제) 뺌
+      if (/[가-힣]/.test(t) && top.includes(sub) && !/[가-힣]/.test(oText[sub])) verdict[sub] = { type: 'skip', rule: 'PDF: 장 원제', conf: '중간' };
+    }
+  }
+
   // 1) 제목 블록 규칙 (부 → 장 → 장면 구분 → 목차·책 제목 → 번호 없는 장 → 소제목)
   for (let i = 0; i < n; i++) {
     if (!isOrigHeading(i) || verdict[i]) continue;
@@ -77,7 +96,7 @@ export function classifyPdf(input: PdfBlock[]): BlockPatch[] {
     if (isBreakShape(t)) { verdict[i] = { type: 'break', rule: 'PDF: 장면 구분', conf: '높음' }; continue; }
     if (RE_TOC.test(t)) { verdict[i] = { type: 'skip', rule: 'PDF: 목차 제목', conf: '중간' }; continue; }
     if (i === 0 && blocks[i].page === 1) { verdict[i] = { type: 'skip', rule: 'PDF: 책 제목(첫 쪽)', conf: '중간' }; continue; }
-    if (UNNUMBERED.some((p) => t.startsWith(p)) || RE_RESEARCH.test(t)) {
+    if (!single && (UNNUMBERED.some((p) => t.startsWith(p)) || RE_RESEARCH.test(t))) {
       verdict[i] = { type: 'h1', rule: 'PDF: 번호 없는 장', conf: '중간' }; continue;
     }
     verdict[i] = { type: 'h2', rule: 'PDF: 소제목', conf: '중간' };

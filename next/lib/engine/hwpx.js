@@ -1,5 +1,6 @@
 // 기존 web/hwpx.js(v3)를 모듈로 옮긴 것. 기존 사이트를 닫을 때까지 두 파일을 같이 고칩니다.
 import JSZip from 'jszip';
+import * as TG from './tablegrid.js';
 /* HWPX(한글) 저자 원고 → 구조화 블록 (S-05)
    시제품 hwpx_convert.py와 같은 규칙. 스타일 없이 '모양'(표 상자·굵은 글씨·번호)으로 제목을 표시한 원고에서 구조를 추정하고,
    추정한 블록마다 근거(rule)와 확신도(높음·중간)를 붙여 사람이 확인하게 합니다.
@@ -54,6 +55,9 @@ import JSZip from 'jszip';
         if (tbls.length) {
           const tb = tbls[0];
           const rows = kids(tb, 'hp', 'tr').map(tr => kids(tr, 'hp', 'tc').map(tc => txt(tc).trim()));
+          // 칸마다 위치·합친 칸 수를 같이 읽음(문단이 여럿이면 줄바꿈)
+          const num = (e, tag, a) => { const x = kids(e, 'hp', tag)[0], v = x && x.getAttribute(a); return v ? +v : NaN; };
+          const cells = kids(tb, 'hp', 'tr').flatMap((tr, ri) => kids(tr, 'hp', 'tc').map(tc => ({ ri, r: num(tc, 'cellAddr', 'rowAddr'), c: num(tc, 'cellAddr', 'colAddr'), cs: num(tc, 'cellSpan', 'colSpan'), rs: num(tc, 'cellSpan', 'rowSpan'), t: kids(tc, 'hp', 'subList').flatMap(s => kids(s, 'hp', 'p')).map(q => txt(q).trim()).filter(Boolean).join('\n') })));
           const flat = rows.flat(); const pics = await picsIn(tb);
           if (rows.length === 2 && /^\d+\.\d+$/.test(rows[0][0] || '')) {
             add({ type: 'h1', no: rows[0][0], text: rows[0][1] || '', en: (rows[1] || [])[0] || '', infer: { rule: '2×2 표 상자 [번호|제목]/[영문]', confidence: '높음' } });
@@ -62,7 +66,7 @@ import JSZip from 'jszip';
           const cap = flat.find(c => /^그림\s*\d+\.\d+/.test(c));
           if (pics.length && cap) { add({ type: 'figure', no: cap.match(/^그림\s*(\d+\.\d+)/)[1], caption: cap.replace(/^그림\s*\d+\.\d+\s*/, ''), images: pics, panels: flat.filter(c => c && c !== cap && c.length <= 3) }); continue; }
           if (rows[0] && /^표\s*\d+\.\d+/.test(rows[0][0] || '') && rows[0].filter(Boolean).length === 1) {
-            const m = rows[0][0].match(/^표\s*(\d+\.\d+)\s*(.*)$/); add({ type: 'table', no: m[1], caption: m[2], head: rows[1] || [], rows: rows.slice(2) }); continue;
+            const m = rows[0][0].match(/^표\s*(\d+\.\d+)\s*(.*)$/); add({ type: 'table', no: m[1], caption: m[2], ...TG.tableOf(cells.filter(x => x.ri > 0), rows.slice(1)) }); continue;
           }
           if (rows.length === 1 && rows[0].length === 1) {
             const body = rows[0][0]; let [kind, rest] = body.includes('∥') ? body.split('∥', 2) : ['', body];
@@ -72,7 +76,7 @@ import JSZip from 'jszip';
             add({ type: 'box', kind: kind.trim() || (title.startsWith('핵심 요약') ? '핵심 요약' : '상자'), title, items, text: body, infer: { rule: '1×1 표 = 상자', confidence: '높음' } }); continue;
           }
           const [no, capt] = pendingTcap || ['', '']; pendingTcap = null;
-          add({ type: 'table', no, caption: capt, head: rows[0] || [], rows: rows.slice(1) }); continue;
+          add({ type: 'table', no, caption: capt, ...TG.tableOf(cells, rows) }); continue;
         }
         const pics = await picsIn(p);
         if (pics.length) { pendingFig = add({ type: 'figure', no: '', caption: '', images: pics, panels: [] }); continue; }

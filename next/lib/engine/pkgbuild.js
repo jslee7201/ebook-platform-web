@@ -48,6 +48,25 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
     const label = no ? `<b>${lang === 'en' || /^\s*Table\b/i.test(b.text || '') ? 'Table' : '표'} ${esc(no)}</b>` : '';
     return label || cap ? `<div class="tbl-cap">${[label, esc(cap)].filter(Boolean).join(' ')}</div>` : '';
   };
+  const NUM_LIST_CSS = '\n.book ul.blist.numbered{list-style:none;padding-left:0}.book ul.blist.numbered li{padding-left:2em;text-indent:-2em}';
+  const NUM_ITEM = /^\s*(?:\d{1,3}[.)]|\[\d{1,3}\])\s+\S/;   // 글에 번호가 이미 있는 항목(참고문헌 등)
+  // 표 칸: 합친 칸 위치(meta.grid)가 있으면 그대로, 없으면 줄 그대로(한 칸짜리 줄·묶음 제목 줄만 표 너비로)
+  const cell = (tag, t, cs = 1, rs = 1) => `<${tag}${cs > 1 ? ` colspan="${cs}"` : ''}${rs > 1 ? ` rowspan="${rs}"` : ''}>${esc(t).replace(/\n/g, '<br/>')}</${tag}>`;
+  const tr = cells => `<tr>${cells.join('')}</tr>`;
+  function tableHtml(m) {
+    const g = Array.isArray(m.grid) && m.grid.length ? m.grid : null, head = m.head || [], rows = m.rows || [];
+    if (g) {
+      let h = 1; for (let r = 0; r < h && r < g.length; r++) for (const c of g[r]) if (!c.hid) h = Math.max(h, r + (c.rs || 1));   // 두 줄에 걸친 머리줄
+      if (h >= g.length) h = 1;
+      const line = tag => r => tr(r.filter(c => !c.hid).map(c => cell(tag, c.t, c.cs, c.rs)));
+      return `<table><thead>${g.slice(0, h).map(line('th')).join('')}</thead><tbody>${g.slice(h).map(line('td')).join('')}</tbody></table>`;
+    }
+    const W = Math.max(head.length, ...rows.map(r => r.length));
+    const row = r => W > 1 && (r.length === 1 || (W > 2 && r.length === W && r[0] && r.slice(1).every(x => !x))) ? tr([cell('td', r[0], W)]) : tr(r.map(x => cell('td', x)));
+    return `<table>${head.length ? `<thead>${tr(head.map(x => cell('th', x)))}</thead>` : ''}<tbody>${rows.map(row).join('')}</tbody></table>`;
+  }
+  // 칸 수가 모자란데 합친 칸 위치를 모르는 표(칸이 밀릴 수 있음)
+  const uneven = m => !(Array.isArray(m.grid) && m.grid.length) && (m.rows || []).some(r => r.length > 1 && r.length < Math.max((m.head || []).length, ...m.rows.map(x => x.length)));
   const mmss = s => s == null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
   function build({ template, book, lang = 'en', chapters, figures, videos, qrBase, layout }) {
@@ -65,7 +84,7 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
       const out = [];
       const push = (tag, html, fig) => out.push({ tag, html, fig: fig || null });
       let list = null;
-      const flushList = () => { if (list) { push('ul', `<ul class="blist">${list.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`); list = null; } };
+      const flushList = () => { if (list) { push('ul', `<ul class="blist${list.every(t => NUM_ITEM.test(t || '')) ? ' numbered' + (list.length <= 6 ? ' keep' : '') : ''}">${list.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`); list = null; } };
       const figHtml = f => {
         const p = figParts(f.no), label = (lang === 'en' ? 'Figure ' : '그림 ') + p.n;
         if (f.box_text) {   // 문서형 그림 → 상자
@@ -112,8 +131,7 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
         flushList();
         if (/^h[2-4]$/.test(b.type)) { push(b.type, `<${b.type} id="${esc(c.id)}-b${b.seq}">${esc(b.text)}</${b.type}>`); continue; }
         if (b.type === 'ref') { push('p', `<p class="note">${esc(b.text)}</p>`); continue; }
-        if (b.type === 'table') { const m = b.meta || {}; const head = m.head || [], rows = m.rows || [];
-          push('div', `<div class="tbl-wrap">${tblCap(b, lang)}<table>${head.length ? `<thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>` : ''}<tbody>${rows.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`); continue; }
+        if (b.type === 'table') { push('div', `<div class="tbl-wrap">${tblCap(b, lang)}${tableHtml(b.meta || {})}</div>`); continue; }
         const t = b.text || ''; if (!t.trim()) continue;
         push('p', `<p${b.type === 'dialog' ? ' class="dialog"' : ''} id="${esc(c.id)}-b${b.seq}">${esc(t)}</p>`);
         // 이 문단이 처음 인용한 그림·영상을 바로 뒤에
@@ -151,13 +169,14 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
       const pi = outCh.findIndex(c => c.kind === 'part');
       outCh.splice(pi < 0 ? 0 : pi, 0, { id: 'F0', num: 0, title: '', label: '', kind: 'front', header: '<header class="chap-open front-open" id="F0"></header>', blocks: frontBlocks, cite: {}, lost_chars: 0, citePrefix: 'S0-F' });
     }
+    const unevenNos = chapters.flatMap(c => c.blocks || []).filter(b => b.type === 'table' && uneven(b.meta || {})).map(b => (b.meta && b.meta.no) || '번호 없음');
     const files = [...new Set(outCh.flatMap(c => c.blocks).flatMap(b => [...b.html.matchAll(/data-file="([^"]+)"/g)].map(m => m[1])))];
     return {
       format: 'ebook-layout-package/1', book_title: book.title, imprint: template.imprint, lang, layout: layout || template.layout,
       sizes: template.sizes, page_css: template.page_css,
-      css: template.css + (chapters.some(c => c.kind != null || c.chapLabel !== undefined || c.title != null) ? SPLIT_CSS : '') + (frontBlocks.length ? FRONT_CSS : '') + (chapters.some(c => (c.blocks || []).some(b => b.type === 'table')) ? TABLE_CSS : '') + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
+      css: template.css + (chapters.some(c => c.kind != null || c.chapLabel !== undefined || c.title != null) ? SPLIT_CSS : '') + (frontBlocks.length ? FRONT_CSS : '') + (chapters.some(c => (c.blocks || []).some(b => b.type === 'table')) ? TABLE_CSS : '') + (outCh.some(c => c.blocks.some(b => b.html.startsWith('<ul class="blist numbered'))) ? NUM_LIST_CSS : '') + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
       cite: lang === 'en' ? { pattern: '(?:Figure|Fig\\.?)\\s*(\\d+(?:-\\d+)?)' } : null,
-      chapters: outCh, figure_files: files, empty_front_figures: emptyFront,
+      chapters: outCh, figure_files: files, uneven_tables: unevenNos, empty_front_figures: emptyFront,
       unplaced_figures: (figures || []).filter(f => { if (foundNos.has(normNo(f.no)) || /^앞-\d+$/.test(normNo(f.no))) return false; const p = figParts(f.no); return !(p && plainChNos.has(p.ch)); }).map(f => f.no),
       built_from: 'site:structured_blocks', built_at: new Date().toISOString()
     };

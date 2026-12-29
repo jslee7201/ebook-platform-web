@@ -167,3 +167,16 @@ test('한글: PDF에 든 좁은 빈칸을 살리고, 줄 끝에서 나뉜 낱말
   const t = bs.map(b => b.text).join('\n');
   for (const w of ['글이며 여러 낱말이', '이러한 보기는', '끝에서 대표적인 낱말이', '가상신경(made nerve)는']) assert.ok(t.includes(w), w + '\n' + dump(bs));
 });
+
+test("표: 끝의 '계속' 표시는 빼고, 칸 경계를 넘는 묶음 제목은 한 칸에", async () => {
+  const bs = await conv([
+    ['표 1.1', 98, 93, 40, 10, 'capB'], ['가상 표', 150, 93, 65, 11, 'capB'], c9('부분', 100, 107, 30, 'h'), c9('작용', 204, 107, 27, 'h'), c9('크기', 474, 107, 36, 'h'),
+    c9('가상 묶음(Made-up Group of the', 100, 134, 103), c9('Things)', 205.5, 134, 30),
+    c9('다른 묶음(Other Group of', 100, 159, 102), c9('Things)', 204.3, 159, 30),
+    c9('갑', 100, 184, 100), c9('올림', 204, 184, 60), c9('을', 100, 209, 32), c9('내림', 204, 209, 60), c9('20', 474, 209, 12), c9('계속', 500, 234, 18),
+    ...fill(L, 400, 10, 'left'), ...fill(R, 400, 10, 'right'),
+  ]);
+  const t = bs.find(b => b.type === 'table');
+  assert.deepEqual(t?.meta?.rows, [['가상 묶음(Made-up Group of the Things)', '', ''], ['다른 묶음(Other Group of Things)', '', ''], ['갑', '올림', ''], ['을', '내림', '20']], dump(bs));
+  assert.ok(!bs.some(b => /계속/.test(b.text)), dump(bs));
+});

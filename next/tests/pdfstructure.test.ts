@@ -134,3 +134,25 @@ test('합친 부를 확정한 뒤 다시 돌려도 둘째 줄은 뺌', () => {
   const done = apply(bl, classifyPdf(bl)).map((x) => (x.seq === 1 ? { ...x, confirmed_at: 'x' } : x));
   assert.deepEqual(classifyPdf(done), []);
 });
+
+test('장 하나짜리 원고: 첫 쪽의 제목+번호 모양이면 그 제목이 장', () => {
+  const ps = classifyPdf([
+    b(0, 1, 'heading', '가상 질환의 이해'), b(1, 1, 'heading', '3'), b(2, 1, 'heading', 'Understanding a Made-up Disease'),
+    b(3, 1, 'para', '아무개'), b(4, 1, 'heading', '서론'), b(5, 5, 'heading', '참고문헌'),
+  ]);
+  assert.deepEqual([find(ps, 0)?.type, find(ps, 0)?.text, find(ps, 0)?.infer_confidence], ['h1', '3장 가상 질환의 이해', '중간']);
+  assert.equal(find(ps, 1)?.type, 'skip');
+  assert.equal(find(ps, 2)?.type, 'skip');
+  assert.equal(find(ps, 4)?.type, 'h2');
+  assert.equal(find(ps, 5)?.type, 'h2');
+});
+test('장 하나짜리 영어 원고: 제목에 장 번호를 붙이지 않음, 다시 돌려도 같음', () => {
+  const bl = [b(0, 1, 'heading', 'A Made-up Chapter'), b(1, 1, 'heading', '1'), b(2, 1, 'para', 'Someone'), b(3, 1, 'heading', 'Introduction')];
+  const ps = classifyPdf(bl);
+  assert.equal(find(ps, 0)?.type, 'h1'); assert.equal(find(ps, 0)?.text, undefined); assert.equal(find(ps, 3)?.type, 'h2');
+  assert.equal(classifyPdf(apply(bl, ps)).length, 0);
+});
+test('번호 줄이 있어도 다른 장·목차가 있는 원고는 예전 규칙 그대로', () => {
+  const ps = classifyPdf([b(0, 1, 'heading', '책 제목'), b(1, 1, 'heading', '3'), b(2, 5, 'heading', '1장. 처음'), b(3, 9, 'heading', '참고문헌')]);
+  assert.equal(find(ps, 0)?.type, 'skip'); assert.equal(find(ps, 3)?.type, 'h1');
+});
