@@ -9,7 +9,7 @@ test('spreads: 첫 쪽 혼자, 이후 2쪽씩', () => {
   assert.deepEqual(spreads(0, 'spread'), []);
   assert.deepEqual(spreads(3, 'single'), [[1], [2], [3]]);
 });
-test('spreadOf·clampPage', () => {
+test('쪽이 속한 펼침면 찾기와 쪽 번호 범위 맞추기 (spreadOf·clampPage)', () => {
   assert.equal(spreadOf(1, 5, 'spread'), 0);
   assert.equal(spreadOf(3, 5, 'spread'), 1);
   assert.equal(spreadOf(4, 4, 'spread'), 2);
@@ -21,7 +21,7 @@ test('spreadOf·clampPage', () => {
   assert.equal(clampPage('4.7', 10), 4);
   assert.equal(clampPage(3, 0), 1);
 });
-test('fitSize·pagePath·estimateMb', () => {
+test('이미지 크기 맞추기·쪽 파일 경로·용량 어림 (fitSize·pagePath·estimateMb)', () => {
   assert.deepEqual(fitSize(3200, 4736, 1600), { w: 1081, h: 1600 });
   assert.deepEqual(fitSize(4000, 2000, 1600), { w: 1600, h: 800 });
   assert.deepEqual(fitSize(800, 1000, 1600), { w: 800, h: 1000 });
@@ -29,13 +29,13 @@ test('fitSize·pagePath·estimateMb', () => {
   assert.equal(pagePath('b1', 7, 1234), 'b1/7/p1234.jpg');
   assert.equal(estimateMb(110), 30.8);
 });
-test('linkState', () => {
+test('공유 링크 상태: 쓸 수 있음·기한 지남·거둠 (linkState)', () => {
   const now = new Date('2026-12-17T00:00:00Z');
   assert.equal(linkState({ expires_at: '2026-12-18T00:00:00Z', revoked_at: null }, now), '쓸 수 있음');
   assert.equal(linkState({ expires_at: '2026-12-17T00:00:00Z', revoked_at: null }, now), '기한 지남');
   assert.equal(linkState({ expires_at: '2026-12-30T00:00:00Z', revoked_at: '2026-12-16T00:00:00Z' }, now), '거둠');
 });
-test('visibleProofs', () => {
+test('완료된 교정본과 내가 만드는 중인 것만 보인다 (visibleProofs)', () => {
   const rows = [
     { id: 1, status: '완료' as const, created_by: 'u2' },
     { id: 2, status: '만드는 중' as const, created_by: 'u1' },
@@ -45,7 +45,7 @@ test('visibleProofs', () => {
   assert.deepEqual(v.done.map((r) => r.id), [1]);
   assert.deepEqual(v.mine.map((r) => r.id), [2]);
 });
-test('newToken·sha256Hex·shareUrl', async () => {
+test('공유 토큰 만들기·해시·공유 주소 (newToken·sha256Hex·shareUrl)', async () => {
   const t = newToken();
   assert.match(t, /^[A-Za-z0-9_-]{43}$/);
   assert.notEqual(t, newToken());

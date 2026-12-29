@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 import { decorate, ESSAY_CSS, essayPkg, themePkg, HEALTH_CSS, HEALTH_FONT_LINK, buildOutputHtml, layoutKey, matchKeyChapters, keyBandCss, printSummary, OUTPUT_POST_CSS } from '../lib/output.ts';
 
 const sample = '<!doctype html><html data-theme="medical"><head><style>a{}</style></head><body></body></html>';
-test('non-essay unchanged', () => { for (const t of ['medical', 'classic', 'modern']) assert.equal(decorate(sample, { theme: t }), sample); });
-test('essay css injected once', () => { const h = decorate(sample, { theme: 'essay' }); assert.equal(h.split(ESSAY_CSS).length, 2); assert.ok(h.indexOf(ESSAY_CSS) < h.indexOf('</style>')); });
-test('essay css scoped', () => assert.ok(ESSAY_CSS.split('}').filter(r => r.includes('{')).every(r => r.includes('[data-theme=essay]') || r.trim().startsWith('@'))));
-test('essay css: serif body, ~1.75 line height, accent', () => {
+test('에세이가 아닌 디자인은 HTML을 바꾸지 않는다', () => { for (const t of ['medical', 'classic', 'modern']) assert.equal(decorate(sample, { theme: t }), sample); });
+test('에세이 CSS는 한 번만 들어간다', () => { const h = decorate(sample, { theme: 'essay' }); assert.equal(h.split(ESSAY_CSS).length, 2); assert.ok(h.indexOf(ESSAY_CSS) < h.indexOf('</style>')); });
+test('에세이 CSS는 에세이 디자인에만 적용된다', () => assert.ok(ESSAY_CSS.split('}').filter(r => r.includes('{')).every(r => r.includes('[data-theme=essay]') || r.trim().startsWith('@'))));
+test('에세이 CSS: 명조 본문, 줄 간격 약 1.75, 강조색', () => {
   assert.ok(ESSAY_CSS.includes('Noto Serif KR'));
   assert.ok(/--lh:1\.7\d?/.test(ESSAY_CSS));
   assert.ok(ESSAY_CSS.includes('--accent:'));
 });
-test('essayPkg: same object unless essay, css appended for essay', () => {
+test('essayPkg: 에세이가 아니면 같은 객체 그대로, 에세이면 CSS를 덧붙인다', () => {
   const pkg = { css: 'a{}', x: 1 };
   for (const t of ['medical', 'classic', 'modern']) assert.equal(essayPkg(pkg, t), pkg);
   const e = essayPkg(pkg, 'essay');
@@ -20,18 +20,18 @@ test('essayPkg: same object unless essay, css appended for essay', () => {
 
 const body = '<!doctype html><html><head><style>x{}</style></head><body><main class="book memo"><section class="cover"><h1>T</h1></section><article class="chapter"></article></main></body></html>';
 const base = { book: { title: 'T', lang: 'ko' as const }, headings: [], sizeMm: { w: 188, h: 257 }, bleedMm: 3, padBlank: 0 };
-test('print has bleed and crop marks', () => { const h = buildOutputHtml(body, { ...base, mode: 'print' }); assert.ok(h.includes('bleed:3mm')); assert.ok(h.includes('marks:crop')); assert.ok(h.includes('@page{size:188mm 257mm;bleed:3mm;marks:crop}')); assert.ok(h.indexOf('fm-title') < h.indexOf('class="cover"')); });
-test('ebook has no bleed', () => { const h = buildOutputHtml(body, { ...base, mode: 'ebook', ebookCover: '<section class="ecover"></section>' }); assert.ok(!h.includes('bleed:')); assert.ok(h.indexOf('ecover') < h.indexOf('fm-title')); });
-test('pad blanks', () => { const h = buildOutputHtml(body, { ...base, mode: 'print', padBlank: 3 }); assert.equal(h.split('<div class="pad-blank">&nbsp;</div>').length - 1, 3); assert.ok(h.includes('.pad-blank{break-before:page}')); });
-test('layoutKey stable', () => assert.equal(layoutKey({ tpl: '일반', size: 'b5', theme: 'medical', pins: { a: 1, b: 2 }, pkgVersion: 6, bookId: 'x' }), layoutKey({ bookId: 'x', pkgVersion: 6, pins: { b: 2, a: 1 }, theme: 'medical', size: 'b5', tpl: '일반' })));
-test('layoutKey changes', () => assert.notEqual(layoutKey({ tpl: '일반', size: 'b5', theme: 'medical', pins: {}, pkgVersion: 6, bookId: 'x' }), layoutKey({ tpl: '일반', size: 'shin', theme: 'medical', pins: {}, pkgVersion: 6, bookId: 'x' })));
+test('인쇄용에는 재단 여백과 재단선이 있다', () => { const h = buildOutputHtml(body, { ...base, mode: 'print' }); assert.ok(h.includes('bleed:3mm')); assert.ok(h.includes('marks:crop')); assert.ok(h.includes('@page{size:188mm 257mm;bleed:3mm;marks:crop}')); assert.ok(h.indexOf('fm-title') < h.indexOf('class="cover"')); });
+test('e-book에는 재단 여백이 없다', () => { const h = buildOutputHtml(body, { ...base, mode: 'ebook', ebookCover: '<section class="ecover"></section>' }); assert.ok(!h.includes('bleed:')); assert.ok(h.indexOf('ecover') < h.indexOf('fm-title')); });
+test('빈 쪽을 요청한 수만큼 넣는다', () => { const h = buildOutputHtml(body, { ...base, mode: 'print', padBlank: 3 }); assert.equal(h.split('<div class="pad-blank">&nbsp;</div>').length - 1, 3); assert.ok(h.includes('.pad-blank{break-before:page}')); });
+test('layoutKey: 항목 순서가 달라도 같은 값이다', () => assert.equal(layoutKey({ tpl: '일반', size: 'b5', theme: 'medical', pins: { a: 1, b: 2 }, pkgVersion: 6, bookId: 'x' }), layoutKey({ bookId: 'x', pkgVersion: 6, pins: { b: 2, a: 1 }, theme: 'medical', size: 'b5', tpl: '일반' })));
+test('layoutKey: 판형이 바뀌면 값이 바뀐다', () => assert.notEqual(layoutKey({ tpl: '일반', size: 'b5', theme: 'medical', pins: {}, pkgVersion: 6, bookId: 'x' }), layoutKey({ tpl: '일반', size: 'shin', theme: 'medical', pins: {}, pkgVersion: 6, bookId: 'x' })));
 
-test('layoutKey: nested pins order-free, values matter', () => {
+test('layoutKey: 안쪽 pins의 순서는 상관없고 값은 구분한다', () => {
   const k = (pins: object) => layoutKey({ tpl: 't', size: 'b5', theme: 'm', pins, pkgVersion: null, bookId: null });
   assert.equal(k({ a: { blk: 3, size: 'fs1' } }), k({ a: { size: 'fs1', blk: 3 } }));
   assert.notEqual(k({ a: { blk: 3 } }), k({ a: { blk: 4 } }));
 });
-test('output: body untouched, front matter right after <main>, halftitle css, pad at end', () => {
+test('출력: 본문은 그대로, 앞부분은 <main> 바로 뒤, 반표제 CSS, 빈 쪽은 맨 끝', () => {
   const h = buildOutputHtml(body, { ...base, mode: 'print', padBlank: 1 });
   assert.ok(h.includes('<main class="book memo"><section class="fm fm-title"'));
   assert.ok(h.includes('<section class="cover"><h1>T</h1></section><article class="chapter"></article>'));
@@ -42,23 +42,23 @@ test('output: body untouched, front matter right after <main>, halftitle css, pa
   assert.ok(h.indexOf('<div class="pad-blank"') > h.indexOf('class="chapter"') && h.indexOf('<div class="pad-blank"') < h.indexOf('</main>'));
   assert.ok(h.indexOf('x{}') < h.indexOf('@page front'));
 });
-test('ebook: no marks, no pad blanks even if asked', () => {
+test('e-book: 재단선이 없고, 빈 쪽을 요청해도 넣지 않는다', () => {
   const h = buildOutputHtml(body, { ...base, mode: 'ebook', padBlank: 2 });
   assert.ok(!h.includes('marks:')); assert.ok(!h.includes('pad-blank')); assert.ok(!h.includes('size:188mm'));
 });
-test('missing <main class="book"> throws', () => assert.throws(() => buildOutputHtml('<html><head></head><body></body></html>', { ...base, mode: 'print' }), /not found/));
-test('printSummary', () => {
+test('<main class="book">이 없으면 오류를 낸다', () => assert.throws(() => buildOutputHtml('<html><head></head><body></body></html>', { ...base, mode: 'print' }), /not found/));
+test('인쇄 쪽수 요약: 앞부분+본문+빈 쪽 합계와 쪽 단위 확인 (printSummary)', () => {
   assert.deepEqual(printSummary({ total: 20, front: 4, pad: 0, bodyPreview: 16, unit: 2 }), { front: 4, body: 16, pad: 0, total: 20, ok: true, unitOk: true, text: '앞부분 4쪽 + 본문 16쪽 + 빈 쪽 0쪽 = 총 20쪽' });
   const bad = printSummary({ total: 21, front: 4, pad: 1, bodyPreview: 16, unit: 2 });
   assert.equal(bad.unitOk, false); assert.ok(bad.text.includes('2쪽 단위가 아닙니다'));
   assert.equal(printSummary({ total: 22, front: 4, pad: 1, bodyPreview: 16 }).ok, false);
 });
-test('post-render css: page counting rules live outside the output html', () => {
+test('조판 후 CSS: 쪽수 세기 규칙은 출력 HTML에 넣지 않는다', () => {
   assert.ok(OUTPUT_POST_CSS.includes('counter-increment:none'));
   assert.ok(OUTPUT_POST_CSS.includes('.pagedjs_margin{visibility:hidden}'));
   for (const mode of ['print', 'ebook'] as const) { const h = buildOutputHtml(body, { ...base, mode, padBlank: 2 }); assert.ok(!h.includes(OUTPUT_POST_CSS)); assert.ok(!h.includes('pagedjs_')); }
 });
-test('ebook cover: own page ecover with margin 0 and page-height box; print has none; not counted', () => {
+test('e-book 표지: 여백 0에 쪽 높이를 채우는 별도 쪽, 인쇄용에는 없고 쪽수에 세지 않는다', () => {
   const h = buildOutputHtml(body, { ...base, mode: 'ebook', ebookCover: '<section class="ecover"></section>' });
   assert.ok(h.includes('@page ecover{margin:0;') && h.includes('@page ecover:right{margin:0;') && h.includes('@page ecover:left{margin:0;'));
   assert.ok(h.includes('.book>.ecover{page:ecover;break-after:page}') && h.includes('height:calc(257mm - 2px)'));
@@ -66,7 +66,7 @@ test('ebook cover: own page ecover with margin 0 and page-height box; print has 
   assert.ok(OUTPUT_POST_CSS.includes('.pagedjs_ecover_page'));
 });
 
-test('essay accent: valid book accent drives --accent, invalid falls back, default unchanged', () => {
+test('에세이 강조색: 올바른 책 강조색은 --accent로, 잘못된 값은 기본색으로, 기본값은 그대로', () => {
   const s = '<style>x{}</style>';
   assert.ok(decorate(s, { theme: 'essay', accent: '#1e5aa8' }).includes('--accent:#1e5aa8;--accent2:#1e5aa8;'));
   assert.ok(!decorate(s, { theme: 'essay', accent: '#1e5aa8' }).includes('#8a5a44'));
@@ -79,7 +79,7 @@ test('essay accent: valid book accent drives --accent, invalid falls back, defau
   assert.equal(essayPkg(pkg, 'classic', '#1e5aa8'), pkg);
   assert.ok(essayPkg(pkg, 'essay', '#1e5aa8').css.includes('--accent:#1e5aa8;'));
 });
-test('layoutKey: accent only changes key when given', () => {
+test('layoutKey: 강조색은 줬을 때만 값을 바꾼다', () => {
   const b = { tpl: 'a', size: 's', theme: 'essay', pins: {}, pkgVersion: 1, bookId: 'x' };
   assert.equal(layoutKey(b), layoutKey({ ...b, accent: undefined }));
   assert.notEqual(layoutKey(b), layoutKey({ ...b, accent: '#111' }));
@@ -92,19 +92,19 @@ test('layoutKey: 도수가 다르면 키가 다르고, 미지정·4도는 예전
   assert.notEqual(layoutKey({ ...base, inks: 2, spot: '#0f5c6e' }), layoutKey({ ...base, inks: 2, spot: '#123456' }));
 });
 
-test('health: css before </style>, font link in head once', () => {
+test('건강실용서: CSS는 </style> 앞에, 글꼴 링크는 head에 한 번만', () => {
   const h = decorate(sample, { theme: 'health' });
   assert.equal(h.split(HEALTH_CSS).length, 2); assert.equal(h.split(HEALTH_FONT_LINK).length, 2);
   assert.ok(h.indexOf(HEALTH_CSS) < h.indexOf('</style>'));
   assert.ok(h.indexOf(HEALTH_FONT_LINK) < h.indexOf('<style>') && h.indexOf(HEALTH_FONT_LINK) > h.indexOf('<head>'));
 });
-test('health css: all rules scoped, brain mask, no left bar', () => {
+test('건강실용서 CSS: 모든 규칙이 그 디자인에만 적용되고, 뇌 그림 마스크가 있고, 왼쪽 막대는 없다', () => {
   assert.ok(HEALTH_CSS.split('}').filter(r => r.includes('{')).every(r => r.startsWith('html[data-theme=health]')));
   assert.ok(HEALTH_CSS.includes('mask:url("data:image/svg+xml,'));
   assert.ok(HEALTH_CSS.includes('border-left:0'));
   assert.ok(HEALTH_CSS.includes('--dialog-font:"Gowun Dodum"') && HEALTH_CSS.includes('--lh:1.9'));
 });
-test('themePkg: health appends css and font_link without mutating; essay same as essayPkg', () => {
+test('themePkg: 건강실용서는 원본을 바꾸지 않고 CSS·font_link를 덧붙이며, 에세이는 essayPkg와 같다', () => {
   const pkg = { css: 'a{}', font_link: '<link x>', x: 1 };
   const h = themePkg(pkg, 'health');
   assert.equal(h.css, 'a{}' + HEALTH_CSS); assert.equal(h.font_link, '<link x>' + HEALTH_FONT_LINK);
