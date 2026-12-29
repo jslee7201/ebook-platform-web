@@ -194,6 +194,7 @@ function xhtmlDoc(lang: string, theme: string, title: string, cssHref: string, b
 const REMOTE = /\s(?:src|data)="(?:https?:)?\/\//i;
 function stripRemote(html: string): string {
   return html
+    .replace(/(<[ou]l\b[^>]*?)\srole="doc-bibliography"/g, '$1')   // 목록 태그에는 쓸 수 없는 role(EPUBCheck RSC-005). 이미 만든 패키지에도 있음
     .replace(/<(video|audio|iframe|object|script)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1\s*>)/gi, m => REMOTE.test(m) ? '' : m)
     .replace(/<(?:source|embed)\b[^>]*>/gi, m => REMOTE.test(m) ? '' : m)
     .replace(/<img\b[^>]*>/gi, tag => {
