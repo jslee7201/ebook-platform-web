@@ -10,7 +10,8 @@ import { PkgBuild as PB0 } from '@/lib/engine/pkgbuild';
 import { BOOK_KINDS, defaultsFor, POD_DEFAULTS, type OutputKind } from '@/lib/profiles';
 import { inkOf, type Ink } from '@/lib/ink';
 import { applyInk, figureRisks, type FigureRisk, type InkResult } from '@/lib/inkdom';
-import { decorate, themePkg, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS, matchKeyChapters, keyBandCss, spreadCss, badPagesCss, packageLang, type KeyChapter } from '@/lib/output';
+import { decorate, themePkg, buildOutputHtml, layoutKey, printSummary, outputFileName, OUTPUT_POST_CSS, matchKeyChapters, keyBandCss, spreadCss, badPagesCss, packageLang, type KeyChapter } from '@/lib/output';
+import { printFrame } from '@/lib/printFrame';
 import { collectHeadings, countFrontPages, type BookInfo, type Heading } from '@/lib/frontmatter';
 import { padPages, spineMm, coverGeometry } from '@/lib/pod';
 import { buildCoverHtml, ebookCoverHtml, type CoverInfo } from '@/lib/cover';
@@ -341,12 +342,6 @@ export function LayoutScreen() {
     } catch (e: any) { setRmsg('미리보기 실패: ' + e.message); }
   }
 
-  // 인쇄할 때는 펼침면 모양을 잠시 뺌
-  function print() {
-    const fr = frRef.current; const s = fr?.contentDocument?.getElementById('__spread'); const keep = s?.textContent;
-    if (s) s.textContent = ''; fr?.contentWindow?.print(); if (s) s.textContent = keep ?? '';
-  }
-
   // ---------- 출력: 마지막 본문 미리보기(rendered)에 앞부분을 붙여 그림 → 인쇄 창 ----------
   // 출력 문서를 그리고, 쪽 나누기 뒤에만 먹는 규칙(쪽 번호·빈 쪽 머리 칸)을 #__outpost로 넣음.
   // inkMode(인쇄용 POD 본문의 1·2도만, e-book은 null)가 있으면 그 뒤 색을 바꾸고 도수 밖 색 목록을 돌려줌
@@ -413,7 +408,7 @@ export function LayoutScreen() {
         setRendered(rr => rr && { ...rr, totalPrint: s.total });
         setOmsg(`인쇄용(POD): ${s.text}` + (s.ok ? '' : ` — 본문 쪽수가 미리보기(${rendered.pages}쪽)와 다릅니다. 확인해 주세요.`) + (r.inkRes ? inkReport(r.inkRes, riskList) : '') + ` 인쇄 창에서 'PDF로 저장'을 고르세요(재단 여백 ${o.bleedMm}mm·재단선 포함). ${OUT_BACK}`);
       }
-      print();
+      printFrame(fr, outputFileName(curBook.title, outMode), document);   // 저장 창의 기본 이름 = 책 제목
     } catch (e: any) { setOmsg('출력하지 못했습니다: ' + e.message); }
     setRunning(false);
   }
@@ -465,7 +460,7 @@ export function LayoutScreen() {
       }, images);
       const items = checkEpub(files, { missingImages: missing, isXml });
       const bytes = await zipEpub(files);
-      download(bytes, `${String(curBook.title || 'book').replace(/[\\/:*?"<>|]/g, '_')}.epub`);   // 파일 이름에 못 쓰는 글자는 _
+      download(bytes, `${outputFileName(curBook.title, 'epub')}.epub`);
       setEpubChecks({ book: cur, items });
       const errs = items.filter(i => !i.ok && i.level === 'error').length;
       const mb = (bytes.length / 1048576).toFixed(1);
