@@ -4,6 +4,7 @@
    - 번호·글머리 목록, 각주([n] 표시 + 끝에 각주 목록), 표, 문단 속 그림 + 바로 다음 "Figure N." 캡션
    필요: JSZip */
 (function (root) {
+  const TG = root.TableGrid;
   const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
   const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
@@ -58,8 +59,16 @@
       if (node.namespaceURI !== W) continue;
       if (node.localName === 'tbl') {
         const rows = kids(node, 'tr').map(tr => kids(tr, 'tc').map(tc => el(tc, 't').map(t => t.textContent).join('').trim()));
+        // 가로 합침(gridSpan)·세로 합침(vMerge)을 칸 위치로 바꿈
+        const cells = [], open = {};
+        kids(node, 'tr').forEach((tr, ri) => { let c = 0; for (const tc of kids(tr, 'tc')) {
+          const pr = kids(tc, 'tcPr')[0], cs = +(val(pr, 'gridSpan') || 1), vm = pr && kids(pr, 'vMerge')[0], cont = vm && (val(pr, 'vMerge') || 'continue') === 'continue';
+          if (cont && open[c]) open[c].rs++;
+          else { const x = { ri, r: ri, c, cs, rs: 1, t: kids(tc, 'tbl').length ? el(tc, 't').map(t => t.textContent).join('').trim() : kids(tc, 'p').map(q => el(q, 't').map(t => t.textContent).join('').trim()).filter(Boolean).join('\n') }; cells.push(x); if (vm) open[c] = x; else delete open[c]; }
+          c += cs;
+        } });
         const cap = rows[0] && rows[0].filter(Boolean).length === 1 && /^(Table|표)\s*\d/i.test(rows[0][0]) ? rows.shift()[0] : '';
-        add({ type: 'table', no: (cap.match(/\d+(?:[.\-]\d+)*/) || [''])[0], caption: cap.replace(/^(Table|표)\s*[\d.\-]+\s*[.:]?\s*/i, ''), head: rows[0] || [], rows: rows.slice(1) }); continue;
+        add({ type: 'table', no: (cap.match(/\d+(?:[.\-]\d+)*/) || [''])[0], caption: cap.replace(/^(Table|표)\s*[\d.\-]+\s*[.:]?\s*/i, ''), ...TG.tableOf(cap ? cells.filter(x => x.ri > 0) : cells, rows) }); continue;
       }
       if (node.localName !== 'p') continue;
       const p = node; const pPr = kids(p, 'pPr')[0];

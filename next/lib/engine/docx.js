@@ -1,5 +1,6 @@
 // 기존 web/docx.js(v1)를 모듈로 옮긴 것. 기존 사이트를 닫을 때까지 두 파일을 같이 고칩니다.
 import JSZip from 'jszip';
+import * as TG from './tablegrid.js';
 /* DOCX(Word) 원고 → 구조화 블록. HWPX 변환기(hwpx.js)와 같은 블록 형식·확신도 규칙을 씁니다.
    - 제목 스타일(Heading 1~4, 제목 1~4)이 있으면 그대로(확신도 '스타일')
    - 없으면 모양으로 추정: 문서 첫 굵은 문단 = 절 제목(높음), 로마 숫자 굵은 제목 = 중제목(높음), 짧은 굵은 문단 = 중제목(중간 → 사람 확인)
@@ -59,8 +60,16 @@ import JSZip from 'jszip';
       if (node.namespaceURI !== W) continue;
       if (node.localName === 'tbl') {
         const rows = kids(node, 'tr').map(tr => kids(tr, 'tc').map(tc => el(tc, 't').map(t => t.textContent).join('').trim()));
+        // 가로 합침(gridSpan)·세로 합침(vMerge)을 칸 위치로 바꿈
+        const cells = [], open = {};
+        kids(node, 'tr').forEach((tr, ri) => { let c = 0; for (const tc of kids(tr, 'tc')) {
+          const pr = kids(tc, 'tcPr')[0], cs = +(val(pr, 'gridSpan') || 1), vm = pr && kids(pr, 'vMerge')[0], cont = vm && (val(pr, 'vMerge') || 'continue') === 'continue';
+          if (cont && open[c]) open[c].rs++;
+          else { const x = { ri, r: ri, c, cs, rs: 1, t: kids(tc, 'tbl').length ? el(tc, 't').map(t => t.textContent).join('').trim() : kids(tc, 'p').map(q => el(q, 't').map(t => t.textContent).join('').trim()).filter(Boolean).join('\n') }; cells.push(x); if (vm) open[c] = x; else delete open[c]; }
+          c += cs;
+        } });
         const cap = rows[0] && rows[0].filter(Boolean).length === 1 && /^(Table|표)\s*\d/i.test(rows[0][0]) ? rows.shift()[0] : '';
-        add({ type: 'table', no: (cap.match(/\d+(?:[.\-]\d+)*/) || [''])[0], caption: cap.replace(/^(Table|표)\s*[\d.\-]+\s*[.:]?\s*/i, ''), head: rows[0] || [], rows: rows.slice(1) }); continue;
+        add({ type: 'table', no: (cap.match(/\d+(?:[.\-]\d+)*/) || [''])[0], caption: cap.replace(/^(Table|표)\s*[\d.\-]+\s*[.:]?\s*/i, ''), ...TG.tableOf(cap ? cells.filter(x => x.ri > 0) : cells, rows) }); continue;
       }
       if (node.localName !== 'p') continue;
       const p = node; const pPr = kids(p, 'pPr')[0];

@@ -62,6 +62,7 @@
     return t.replace(/[A-Za-z]+/g, w => { const l = w.toLowerCase(), keep = !first && SMALLW.has(l); first = false; return keep ? l : l[0].toUpperCase() + l.slice(1); });
   }
   const TBL = /^\s*(표|Tablev?)\s*(\d+(?:[.\-]\d+)*)\s*[.:]?\s*(.*)$/i;
+  const CONT = /^\(?(Continued|계속)\)?$/i;
   const cellText = its => {
     let t = '', end = null, y = null;
     for (const it of its) {
@@ -105,6 +106,7 @@
         if (w.items.some(i => i.size > size + 0.6) || Math.abs(dominant(w.items, 'size') - size) > 0.6) break;
         take.push(w);
       }
+      while (take.length > 2 && CONT.test(take[take.length - 1].items.map(i => i.s).join('').trim())) take.pop().items.forEach(i => { i.used = true; });   // 끝의 '계속' 표시
       if (take.length < 2) continue;
       const gaps = take.slice(1).map((w, k) => w.y - take[k].y), pitch = gaps.length ? Math.min(...gaps) : 0, single = pitch > 1.35 * size;
       // 첫 묶음이 머리줄(두 줄일 수 있음)
@@ -113,7 +115,17 @@
       let pe = -Infinity; for (const i of headRows.flatMap(w => w.items).sort((a, b) => a.x - b.x)) { if (i.x - pe > 0.9 * i.size) starts.push(i.x); pe = Math.max(pe, i.x + i.w); }
       if (starts.length < 2 || !groups.length || Math.abs(starts[0] - cap.x) > 3 * size) continue;
       const colOf = i => { let c = 0; starts.forEach((x, k) => { if (i.x >= x - 4) c = k; }); return c; };
-      const toCells = ws => starts.map((_, c) => cellText(ws.flatMap(w => w.items.filter(i => colOf(i) === c))));
+      // 첫 칸에서 시작해 칸 경계를 지나서도 끊김 없이 이어지는 한 줄은 묶음 제목(칸으로 쪼개지 않음).
+      // 다른 줄의 칸 시작 자리와 맞는 글자가 있으면 칸이 꽉 찬 보통 줄이므로 나눈다
+      const cellX = ws => { const seen = new Set(), xs = []; for (const i of ws.flatMap(w => w.items).sort((p, q) => p.x - q.x)) { const c = colOf(i); if (!seen.has(c)) { seen.add(c); if (c) xs.push(i.x); } } return xs; };
+      const oneRun = ws => {
+        if (starts.length < 3 || ws.length !== 1 || colOf(ws[0].items[0]) !== 0) return false;
+        const xs = cellX(ws), others = [headRows, ...groups].filter(o => o !== ws).flatMap(cellX);
+        const c0 = ws[0].items.filter(i => colOf(i) === 0).map(i => i.s).join(''), open = c0.split('(').length > c0.split(')').length;   // 괄호가 열린 채 칸이 끝남
+        if (!xs.length || (!open && xs.some(x => others.some(o => Math.abs(o - x) < 1)))) return false;
+        let e = null; return ws[0].items.every(i => { const ok = e === null || i.x - e < 0.6 * i.size; e = Math.max(e ?? 0, i.x + i.w); return ok; });
+      };
+      const toCells = ws => oneRun(ws) ? starts.map((_, c) => (c ? '' : cellText(ws[0].items))) : starts.map((_, c) => cellText(ws.flatMap(w => w.items.filter(i => colOf(i) === c))));
       const headCells = toCells(headRows).map(fixCaps);
       const body = groups.map(toCells).map(r => (r.slice(1).every(x => !x) ? [fixCaps(r[0]), ...r.slice(1)] : r)).filter(r => r.some(Boolean));
       // 안전장치: 표로 바꾸며 글자가 빠지거나 늘면 표로 만들지 않고 원래 줄로 둔다
@@ -121,7 +133,7 @@
       if (chars([headCells, ...body].flat().join('')) !== chars(take.flatMap(w => w.items.map(i => i.s)).join(''))) continue;
       const all = [...capIts, ...take.flatMap(w => w.items)]; all.forEach(i => { i.used = true; });
       // 'Continued' 표시는 뺀다
-      const endY = take[take.length - 1].y; p.items.filter(i => !i.used && /^\s*Continued\s*$/i.test(i.s) && i.y > endY && i.y < endY + 30).forEach(i => { i.used = true; });
+      const endY = take[take.length - 1].y; p.items.filter(i => !i.used && CONT.test(i.s.trim()) && i.y > endY && i.y < endY + 30).forEach(i => { i.used = true; });
       const text = [`${/표/.test(cap.s) ? '표' : 'Table'} ${m[2]} ${m[3]}`.trim(), headCells.join(' | '), ...body.map(r => r.join(' | '))].join('\n');
       const x0 = Math.min(...all.map(i => i.x)), x1 = Math.max(...all.map(i => i.x + i.w));
       found.push({ table: { text, meta: tableMeta(text) }, text, y: cap.y, x0, x1, size, col: wide && left ? 0 : left ? 1 : 2, items: [], box: { x0, x1, y0: cap.y - size, y1: endY + 0.25 * size } });

@@ -36,8 +36,9 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="config.js?v=2"></script>
 <script src="nav.js?v=2"></script>
-<script src="hwpx.js?v=3"></script>
-<script src="docx.js?v=1"></script>
+<script src="tablegrid.js?v=1"></script>
+<script src="hwpx.js?v=4"></script>
+<script src="docx.js?v=2"></script>
 <script src="notesplit.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -91,7 +92,7 @@ $('conv').onclick = async () => {
       if (!up.error) imgPath[im.file] = path; else imgFail++;
     }
     // S-01: 편집 지시문 분리 (본문·캡션 글자 기준)
-    let rows = r.blocks.map(b => ({ seq: b.seq, type: b.type, text: Hwpx.blockText(b), meta: { id: b.id, no: b.no || null, en: b.en || null, caption: b.caption ?? null, head: b.head || null, rows: b.rows || null, items: b.items || null, kind: b.kind || null, special: b.special || null, images: (b.images || []).map(i => ({ file: i.file, w: i.w, h: i.h, path: imgPath[i.file] || null })) }, infer_rule: b.infer?.rule || null, infer_confidence: b.infer?.confidence || null }));
+    let rows = r.blocks.map(b => ({ seq: b.seq, type: b.type, text: Hwpx.blockText(b), meta: { id: b.id, no: b.no || null, en: b.en || null, caption: b.caption ?? null, head: b.head || null, rows: b.rows || null, grid: b.grid || null, items: b.items || null, kind: b.kind || null, special: b.special || null, images: (b.images || []).map(i => ({ file: i.file, w: i.w, h: i.h, path: imgPath[i.file] || null })) }, infer_rule: b.infer?.rule || null, infer_confidence: b.infer?.confidence || null }));
     const { data: dec } = await sb.from('manuscript_notes').select('note_text,status').eq('manuscript_id', m.id);
     const ns = NoteSplit.apply(rows.map(x => ({ ...x, type: x.type === 'figure' ? 'figure' : x.type })), Object.fromEntries((dec || []).map(d => [d.note_text, d.status])));
     rows = ns.blocks;

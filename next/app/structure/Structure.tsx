@@ -99,7 +99,7 @@ export function Structure() {
       // S-01: 편집 지시문 분리 (본문·캡션 글자 기준)
       let rows: any[] = r.blocks.map((b: any) => ({
         seq: b.seq, type: b.type, text: Hwpx.blockText(b),
-        meta: { id: b.id, no: b.no || null, en: b.en || null, caption: b.caption ?? null, head: b.head || null, rows: b.rows || null, items: b.items || null, kind: b.kind || null, special: b.special || null, images: (b.images || []).map((i: any) => ({ file: i.file, w: i.w, h: i.h, path: imgPath[i.file] || null })) },
+        meta: { id: b.id, no: b.no || null, en: b.en || null, caption: b.caption ?? null, head: b.head || null, rows: b.rows || null, grid: b.grid || null, items: b.items || null, kind: b.kind || null, special: b.special || null, images: (b.images || []).map((i: any) => ({ file: i.file, w: i.w, h: i.h, path: imgPath[i.file] || null })) },
         infer_rule: b.infer?.rule || null, infer_confidence: b.infer?.confidence || null,
       }));
       const { data: dec } = await sb.from('manuscript_notes').select('note_text,status').eq('manuscript_id', m.id);
