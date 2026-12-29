@@ -32,6 +32,7 @@ const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').t
 const isBreakShape = (t: string) => t.length > 0 && RE_BREAK.test(t) && /[^\s]/.test(t);
 
 function isCandidate(b: PdfBlock): boolean {
+  if ((b.infer_rule || '').startsWith('PDF: 원본 대조')) return false;   // 원본 PDF와 대조해 정한 단계는 다시 추정하지 않음
   return !b.confirmed_at && (b.type === 'heading' || (b.meta != null && typeof b.meta.orig === 'string'));
 }
 const origType = (b: PdfBlock) => (b.meta && typeof b.meta.orig === 'string' ? (b.meta.orig as string) : b.type);

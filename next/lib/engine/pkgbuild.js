@@ -40,7 +40,8 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
   // [그림 N-M] 설명 줄: lib/pdffigures.ts의 parseCaption·normNo와 같은 규칙(엔진은 lib ts를 import하지 않으므로 복제, 시험으로 맞춤)
   const CAPTION_RE = /^\s*\[그림\s+(.+?)\]\s*(.*)$/;
   const normNo = s => String(s).trim().replace(/[–—]/g, '-').replace(/\s+/g, ' ');
-  const parseCaption = text => { const m = CAPTION_RE.exec(String(text ?? '').split(/\r?\n/)[0]); if (!m) return null; const no = normNo(m[1]); return no ? { no, caption: m[2].trim() } : null; };
+  const CAPTION_PLAIN = /^\s*(?:그림|Fig(?:ure|\.)?)\s*(\d+(?:[.-]\d+)*)\.?(?:\s+(.*))?$/i;   // '그림 1.1 …': 그림 설명(caption) 블록에만
+  const parseCaption = (text, type) => { const line = String(text ?? '').split(/\r?\n/)[0], m = CAPTION_RE.exec(line) || (type === 'caption' ? CAPTION_PLAIN.exec(line) : null); if (!m) return null; const no = normNo(m[1]); return no ? { no, caption: (m[2] ?? '').trim() } : null; };
   // 표 제목 줄(표 위). 원고에 'Table'로 적힌 표는 한국어 책에서도 Table로
   const TABLE_CSS = '\n.book .tbl-cap{break-after:avoid;break-inside:avoid}';
   const tblCap = (b, lang) => {
@@ -48,6 +49,7 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
     const label = no ? `<b>${lang === 'en' || /^\s*Table\b/i.test(b.text || '') ? 'Table' : '표'} ${esc(no)}</b>` : '';
     return label || cap ? `<div class="tbl-cap">${[label, esc(cap)].filter(Boolean).join(' ')}</div>` : '';
   };
+  const H4_CSS = '\n.book h4{break-after:avoid}';   // 세부 제목이 쪽 맨 아래에 홀로 남지 않게(h2·h3은 템플릿에 있음)
   const NUM_LIST_CSS = '\n.book ul.blist.numbered{list-style:none;padding-left:0}.book ul.blist.numbered li{padding-left:2em;text-indent:-2em}';
   const NUM_ITEM = /^\s*(?:\d{1,3}[.)]|\[\d{1,3}\])\s+\S/;   // 글에 번호가 이미 있는 항목(참고문헌 등)
   // 표 칸: 합친 칸 위치(meta.grid)가 있으면 그대로, 없으면 줄 그대로(한 칸짜리 줄·묶음 제목 줄만 표 너비로)
@@ -133,8 +135,8 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
         if (b.type === 'ref' && !/^\s*(?:\[\d+\]|\d+[.)])/.test(b.text || '')) { flushList(); (refs ||= []).push(b.text || ''); continue; }   // 번호 없는 참고문헌 → 번호 목록
         flushRefs();
         if (b.type === 'skip') continue;   // PDF 원고에서 뺀 줄
-        if (split && (b.type === 'para' || b.type === 'dialog' || b.type === 'label' || b.type === 'h2' || b.type === 'h3')) {   // [그림 N-M] 설명 줄 자리에 그림
-          const cap = parseCaption(b.text);
+        if (split && (b.type === 'caption' || b.type === 'para' || b.type === 'dialog' || b.type === 'label' || b.type === 'h2' || b.type === 'h3')) {   // [그림 N-M] 설명 줄 자리에 그림
+          const cap = parseCaption(b.text, b.type);
           if (cap) {
             flushList();
             const f = figures.find(x => normNo(x.no) === cap.no), files = f && f.source_files || [];
@@ -142,7 +144,7 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
             const fid = 'fig-' + cap.no.replace(/[^\p{L}\p{N}-]/gu, '_');
             if (f) foundNos.add(cap.no);
             if (files.length && !placedNos.has(cap.no)) {
-              const label = (lang === 'en' ? 'Figure ' : '그림 ') + cap.no, text = f.caption || cap.caption;
+              const label = (lang === 'en' ? 'Figure ' : '그림 ') + cap.no, text = b.type === 'caption' ? cap.caption || f.caption : f.caption || cap.caption;   // 그림 설명 블록은 원고(번역문)의 글을 앞세움
               const imgs = files.map(fn => `<img data-file="${esc(fn)}" src="" alt="${esc(label + ' ' + text)}"/>`).join('');
               const body = files.length > 1 ? `<div class="figgrid">${imgs}</div>` : imgs;
               out.push({ tag: 'figure', html: `<figure id="fig-${esc(f.no)}" class="wide">${body}<figcaption><b>${esc(label)}</b> ${esc(text)}</figcaption></figure>`, fig: f.no });
@@ -206,7 +208,7 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
     return {
       format: 'ebook-layout-package/1', book_title: book.title, imprint: template.imprint, lang, layout: layout || template.layout,
       sizes: template.sizes, page_css: template.page_css,
-      css: template.css + (chapters.some(c => c.kind != null || c.chapLabel !== undefined || c.title != null) ? SPLIT_CSS : '') + (frontBlocks.length ? FRONT_CSS : '') + (chapters.some(c => (c.blocks || []).some(b => b.type === 'table')) ? TABLE_CSS : '') + (outCh.some(c => c.blocks.some(b => b.html.startsWith('<ul class="blist numbered'))) ? NUM_LIST_CSS : '') + (outCh.some(c => c.blocks.some(b => b.html.includes('<sup>'))) ? SUP_CSS : '') + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
+      css: template.css + (chapters.some(c => c.kind != null || c.chapLabel !== undefined || c.title != null) ? SPLIT_CSS : '') + (frontBlocks.length ? FRONT_CSS : '') + (chapters.some(c => (c.blocks || []).some(b => b.type === 'table')) ? TABLE_CSS : '') + (outCh.some(c => c.blocks.some(b => b.html.startsWith('<ul class="blist numbered'))) ? NUM_LIST_CSS : '') + (outCh.some(c => c.blocks.some(b => b.html.includes('<sup>'))) ? SUP_CSS : '') + (outCh.some(c => c.blocks.some(b => b.tag === 'h4')) ? H4_CSS : '') + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
       cite: lang === 'en' ? { pattern: '(?:Figure|Fig\\.?)\\s*(\\d+(?:-\\d+)?)' } : null,
       chapters: outCh, figure_files: files, uneven_tables: unevenNos, untitled_chapters: untitled, empty_front_figures: emptyFront,
       unplaced_figures: (figures || []).filter(f => { if (foundNos.has(normNo(f.no)) || /^앞-\d+$/.test(normNo(f.no))) return false; const p = figParts(f.no); return !(p && plainChNos.has(p.ch)); }).map(f => f.no),
