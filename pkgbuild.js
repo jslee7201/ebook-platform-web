@@ -21,6 +21,13 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
   const figParts = no => { const m = String(no).match(/^S(\d+)-F(.+)$/); return m ? { ch: +m[1], n: m[2] } : null; };
   const citeRe = lang => lang === 'en' ? /(?:Figure|Fig\.?)\s*(\d+(?:-\d+)?)/g : /그림\s*(\d+\.\d+)/g;
   const videoRe = /\bVideo\s*(\d+)\b/g;
+  // 표 제목 줄(표 위). 원고에 'Table'로 적힌 표는 한국어 책에서도 Table로
+  const TABLE_CSS = '\n.book .tbl-cap{break-after:avoid;break-inside:avoid}';
+  const tblCap = (b, lang) => {
+    const m = b.meta || {}, no = String(m.no ?? '').trim(), cap = String(m.caption ?? '').trim();
+    const label = no ? `<b>${lang === 'en' || /^\s*Table\b/i.test(b.text || '') ? 'Table' : '표'} ${esc(no)}</b>` : '';
+    return label || cap ? `<div class="tbl-cap">${[label, esc(cap)].filter(Boolean).join(' ')}</div>` : '';
+  };
   const mmss = s => s == null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
   function build({ template, book, lang = 'en', chapters, figures, videos, qrBase, layout }) {
@@ -59,7 +66,7 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
         if (/^h[2-4]$/.test(b.type)) { push(b.type, `<${b.type} id="${esc(c.id)}-b${b.seq}">${esc(b.text)}</${b.type}>`); continue; }
         if (b.type === 'ref') { push('p', `<p class="note">${esc(b.text)}</p>`); continue; }
         if (b.type === 'table') { const m = b.meta || {}; const head = m.head || [], rows = m.rows || [];
-          push('div', `<div class="tbl-wrap"><table>${head.length ? `<thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>` : ''}<tbody>${rows.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`); continue; }
+          push('div', `<div class="tbl-wrap">${tblCap(b, lang)}<table>${head.length ? `<thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>` : ''}<tbody>${rows.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`); continue; }
         const t = b.text || ''; if (!t.trim()) continue;
         push('p', `<p id="${esc(c.id)}-b${b.seq}">${esc(t)}</p>`);
         // 이 문단이 처음 인용한 그림·영상을 바로 뒤에
@@ -85,7 +92,7 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
     return {
       format: 'ebook-layout-package/1', book_title: book.title, imprint: template.imprint, lang, layout: layout || template.layout,
       sizes: template.sizes, page_css: template.page_css,
-      css: template.css + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
+      css: template.css + (chapters.some(c => (c.blocks || []).some(b => b.type === 'table')) ? TABLE_CSS : '') + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
       cite: lang === 'en' ? { pattern: '(?:Figure|Fig\\.?)\\s*(\\d+(?:-\\d+)?)' } : null,
       chapters: outCh, figure_files: files, built_from: 'site:structured_blocks', built_at: new Date().toISOString()
     };
