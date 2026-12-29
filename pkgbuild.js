@@ -23,6 +23,24 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
   const videoRe = /\bVideo\s*(\d+)\b/g;
   // 표 제목 줄(표 위). 원고에 'Table'로 적힌 표는 한국어 책에서도 Table로
   const TABLE_CSS = '\n.book .tbl-cap{break-after:avoid;break-inside:avoid}';
+  // 표 제목·머리줄이 쪽 맨 아래에 홀로 남지 않게 첫 줄과 붙임. 스타일시트의 break-after는 Paged.js가 걷어 가 표 안에서 듣지 않으므로 태그에 직접 씀
+  const KEEP = ' style="break-after:avoid"';
+  const keepHead = h => h.replace('<div class="tbl-cap">', `<div class="tbl-cap"${KEEP}>`).replace(/<thead>.*?<\/thead>/s, t => t.replace('<thead>', `<thead${KEEP}>`).replace(/<tr>/g, `<tr${KEEP}>`));
+  // 표 너비로 합친 묶음 제목 줄은 다음 줄과 함께 나뉘지 않는 tbody로. 합친 칸이 있는 표에서 Paged.js는 그리다 만 줄이 넘치면
+  // 같은 tbody의 앞줄에서 끊으므로, 같은 tbody에 두면 묶음 제목 줄만 남을 수 있음. 여러 줄에 걸친 칸은 걸친 줄까지 함께 넣음
+  const isGroup = r => /^<tr><td colspan="\d+">(?:(?!<\/td>).)*<\/td><\/tr>$/s.test(r);
+  const reach = r => Math.max(1, ...[...r.matchAll(/ rowspan="(\d+)"/g)].map(m => +m[1]));
+  const tbodies = rows => {
+    const out = []; let plain = [];
+    const flush = () => { if (plain.length) out.push(`<tbody>${plain.join('')}</tbody>`); plain = []; };
+    for (let i = 0; i < rows.length; i++) {
+      let j = i; while (j < rows.length && isGroup(rows[j])) j++;
+      if (j === i || j === rows.length) { plain.push(rows[i]); continue; }
+      let end = j; for (let k = j; k <= end && k < rows.length; k++) end = Math.max(end, k + reach(rows[k]) - 1);
+      flush(); out.push(`<tbody style="break-inside:avoid">${rows.slice(i, end + 1).map((r, k) => i + k < j ? r.replace('<tr>', `<tr${KEEP}>`) : r).join('')}</tbody>`); i = end;
+    }
+    flush(); return out.join('') || '<tbody></tbody>';
+  };
   const tblCap = (b, lang) => {
     const m = b.meta || {}, no = String(m.no ?? '').trim(), cap = String(m.caption ?? '').trim();
     const label = no ? `<b>${lang === 'en' || /^\s*Table\b/i.test(b.text || '') ? 'Table' : '표'} ${esc(no)}</b>` : '';
@@ -45,11 +63,11 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
       let h = 1; for (let r = 0; r < h && r < g.length; r++) for (const c of g[r]) if (!c.hid) h = Math.max(h, r + (c.rs || 1));   // 두 줄에 걸친 머리줄
       if (h >= g.length) h = 1;
       const line = tag => r => tr(r.filter(c => !c.hid).map(c => cell(tag, c.t, c.cs, c.rs)));
-      return `<table><thead>${g.slice(0, h).map(line('th')).join('')}</thead><tbody>${g.slice(h).map(line('td')).join('')}</tbody></table>`;
+      return `<table><thead>${g.slice(0, h).map(line('th')).join('')}</thead>${tbodies(g.slice(h).map(line('td')))}</table>`;
     }
     const W = Math.max(head.length, ...rows.map(r => r.length));
     const row = r => W > 1 && (r.length === 1 || (W > 2 && r.length === W && r[0] && r.slice(1).every(x => !x))) ? tr([cell('td', r[0], W)]) : tr(r.map(x => cell('td', x)));
-    return `<table>${head.length ? `<thead>${tr(head.map(x => cell('th', x)))}</thead>` : ''}<tbody>${rows.map(row).join('')}</tbody></table>`;
+    return `<table>${head.length ? `<thead>${tr(head.map(x => cell('th', x)))}</thead>` : ''}${tbodies(rows.map(row))}</table>`;
   }
   // 칸 수가 모자란데 합친 칸 위치를 모르는 표(칸이 밀릴 수 있음)
   const uneven = m => !(Array.isArray(m.grid) && m.grid.length) && (m.rows || []).some(r => r.length > 1 && r.length < Math.max((m.head || []).length, ...m.rows.map(x => x.length)));
@@ -117,7 +135,7 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
         if (b.type === 'box' && (b.text || '').trim()) { push('aside', boxHtml(b, `${c.id}-b${b.seq}`)); continue; }
         if (b.type === 'activity' && (b.text || '').trim()) { push('div', `<div class="activity" id="${esc(c.id)}-b${b.seq}"><p>${rich(b.text)}</p></div>`); continue; }
         if (b.type === 'ref') { push('p', `<p class="note">${esc(b.text)}</p>`); continue; }
-        if (b.type === 'table') { push('div', `<div class="tbl-wrap">${tblCap(b, lang)}${tableHtml(b.meta || {})}</div>`); continue; }
+        if (b.type === 'table') { push('div', `<div class="tbl-wrap">${keepHead(tblCap(b, lang) + tableHtml(b.meta || {}))}</div>`); continue; }
         const t = b.text || ''; if (!t.trim()) continue;
         push('p', `<p id="${esc(c.id)}-b${b.seq}">${rich(t)}</p>`);
         // 이 문단이 처음 인용한 그림·영상을 바로 뒤에
