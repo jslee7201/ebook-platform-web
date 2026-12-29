@@ -545,7 +545,7 @@ export function LayoutScreen() {
       if (error) throw error;
       await loadAll(cur);
       const nPart = chapters.filter(c => c.kind === 'part').length;
-      setPbmsg(`만들었습니다: 장 ${p.chapters.length}개(부 ${nPart}개) · 블록 ${nBlocks}개 · 이미지 그림 ${nFig}개 · 그림 파일 ${p.figure_files.length}개${(p.uneven_tables || []).length ? ` · 칸 수가 맞지 않는 표 ${p.uneven_tables.length}개: ${p.uneven_tables.join(', ')} (칸이 밀릴 수 있음 — 원고 구조 확인에서 다시 변환하면 합친 칸을 읽습니다)` : ''}${(p.unplaced_figures || []).length ? ` · 자리를 못 찾은 그림 ${p.unplaced_figures.length}개: ${p.unplaced_figures.join(', ')}` : ''}${(p.empty_front_figures || []).length ? ` · 그림 파일이 없어 뺀 앞부분 그림 ${p.empty_front_figures.length}개: ${p.empty_front_figures.join(', ')}` : ''}. 그림 파일이 모자라면 '그림 원본 검수'에서 원본을 올리세요.`);
+      setPbmsg(`만들었습니다: 장 ${p.chapters.length}개(부 ${nPart}개) · 블록 ${nBlocks}개 · 이미지 그림 ${nFig}개 · 그림 파일 ${p.figure_files.length}개${(p.untitled_chapters || []).length ? ` · 장 제목이 원고에 없어 번호만 넣은 장: ${p.untitled_chapters.join(', ')}` : ''}${(p.uneven_tables || []).length ? ` · 칸 수가 맞지 않는 표 ${p.uneven_tables.length}개: ${p.uneven_tables.join(', ')} (칸이 밀릴 수 있음 — 원고 구조 확인에서 다시 변환하면 합친 칸을 읽습니다)` : ''}${(p.unplaced_figures || []).length ? ` · 자리를 못 찾은 그림 ${p.unplaced_figures.length}개: ${p.unplaced_figures.join(', ')}` : ''}${(p.empty_front_figures || []).length ? ` · 그림 파일이 없어 뺀 앞부분 그림 ${p.empty_front_figures.length}개: ${p.empty_front_figures.join(', ')}` : ''}. 그림 파일이 모자라면 '그림 원본 검수'에서 원본을 올리세요.`);
     } catch (e: any) { setPbmsg('만들지 못했습니다: ' + (e.message || e)); }
   }
 
@@ -572,7 +572,7 @@ export function LayoutScreen() {
         <section className="card" aria-labelledby="p-h">
           <h2 id="p-h">원고와 그림</h2>
           <div className="note">
-            {pkg ? `패키지 v${pkgRow.version} · ${fmt(pkgRow.uploaded_at)} · ${pkg.chapters.filter((c: any) => c.kind !== 'front').map((c: any) => c.kind === 'part' ? (c.chap_label ? c.chap_label + ' ' : '') + c.title : c.chap_label ? c.chap_label + ' ' + c.title : c.kind !== undefined ? c.title : c.num + '장 ' + c.title).join(', ')} · 블록 ${nBlocks}개 · 그림 파일 ${have.length}/${want.length} (수정본 ${have.filter(f => images[f].variant === '수정본').length}, 원본 ${have.filter(f => images[f].variant === '원본').length})`
+            {pkg ? `패키지 v${pkgRow.version} · ${fmt(pkgRow.uploaded_at)} · ${pkg.chapters.filter((c: any) => c.kind !== 'front').map((c: any) => c.kind === 'part' ? (c.chap_label ? c.chap_label + ' ' : '') + c.title : c.chap_label ? c.chap_label + ' ' + c.title : c.kind !== undefined ? c.title : c.title === c.num + '장' ? c.title : c.num + '장 ' + c.title).join(', ')} · 블록 ${nBlocks}개 · 그림 파일 ${have.length}/${want.length} (수정본 ${have.filter(f => images[f].variant === '수정본').length}, 원본 ${have.filter(f => images[f].variant === '원본').length})`
               : pkgRow === null && cur ? <>이 책은 조판 원고 패키지가 없습니다. 관리자가 <code>플랫폼도구/layout_package.py</code>로 만든 파일을 올려야 합니다.</> : ''}
           </div>
           <details>

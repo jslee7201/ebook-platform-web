@@ -18,7 +18,7 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
   const EN_FONTS = '<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&family=Noto+Serif:wght@400;700&family=Noto+Sans+SC:wght@400;700&family=Noto+Serif+SC:wght@400;700&display=swap" rel="stylesheet">';
 
   // fig.no 'S2-F1' → 장 2, 본문 표기 '1' / 'S3-F2-4' → '2-4'
-  const figParts = no => { const m = String(no).match(/^S(\d+)-F(.+)$/); return m ? { ch: +m[1], n: m[2] } : null; };
+  const figParts = no => { const m = String(no).match(/^S(\d+)-F(.+)$/); if (m) return { ch: +m[1], n: m[2] }; const k = String(no).trim().match(/^(\d+)\.\d+$/); return k ? { ch: +k[1], n: k[0] } : null; };   // '2.1' → 장 2, 본문 표기 '2.1'
   const citeRe = lang => lang === 'en' ? /(?:Figure|Fig\.?)\s*(\d+(?:-\d+)?)/g : /그림\s*(\d+\.\d+)/g;
   const videoRe = /\bVideo\s*(\d+)\b/g;
   // 표 제목 줄(표 위). 원고에 'Table'로 적힌 표는 한국어 책에서도 Table로
@@ -47,21 +47,44 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
   }
   // 칸 수가 모자란데 합친 칸 위치를 모르는 표(칸이 밀릴 수 있음)
   const uneven = m => !(Array.isArray(m.grid) && m.grid.length) && (m.rows || []).some(r => r.length > 1 && r.length < Math.max((m.head || []).length, ...m.rows.map(x => x.length)));
+  // 한글 원고의 굵은 글씨 표시(<b>…</b>)만 살림. 짝이 맞지 않으면(편집 중 잘림) 표시를 뺌
+  const rich = t => {
+    const s = String(t ?? '').replace(/<b(?=[^>a-z])(?!>)/gi, '\u0001'), tags = s.match(/<\/?b>/g) || [];   // 'a<b 와' 같은 부등호는 건드리지 않음
+    const ok = tags.length % 2 === 0 && tags.every((x, i) => x === (i % 2 ? '</b>' : '<b>'));
+    return esc(ok ? s : s.replace(/<\/?b>/g, '')).replace(/&lt;(\/?)b&gt;/g, '<$1b>').replace(/\u0001/g, '&lt;b');
+  };
+  // 제목: 끝의 영문 병기(meta.en)는 작게
+  const headText = b => { const t = b.text || '', en = (b.meta && b.meta.en) || ''; return en && t.length > en.length && t.endsWith(en) ? `${esc(t.slice(0, -en.length).trim())} <span class="en" lang="en">${esc(en)}</span>` : esc(t); };
+  // 상자(1×1 표): '종류∥제목 ・항목 ・항목'. 나누는 규칙은 hwpx.js와 같음(편집 지시문을 뺀 글이 기준이라 글에서 다시 나눔)
+  function boxHtml(b, id) {
+    const body = b.text || '', [kind, rest] = body.includes('∥') ? [body.slice(0, body.indexOf('∥')).trim(), body.slice(body.indexOf('∥') + 1).trim()] : ['', body.trim()];
+    const m = rest.match(/^(핵심 요약\s*Key Note|[^・·•]{2,60}?[A-Za-z][A-Za-z ,\-]+?)(?=\s{2}|・|·|•|\s*$)/), title = m ? m[1].trim() : '';
+    const tail = rest.slice(m ? m[0].length : 0).trim(), items = tail.split(/^\s*[·•・]\s*|(?<=[.다)])\s*[·•・]\s*/).map(x => x.trim()).filter(Boolean);
+    const cls = /핵심 요약/.test(kind || title) ? ' kn' : /상식/.test(kind) ? ' sg' : '';
+    const head = kind || title ? `<div class="bxt">${[kind && `<small>${esc(kind)}</small>`, esc(title)].filter(Boolean).join(' ')}</div>` : '';
+    return `<aside class="box${cls}" role="note" id="${esc(id)}">${head}${/^[·•・]/.test(tail) ? `<ul>${items.map(x => `<li>${rich(x)}</li>`).join('')}</ul>` : tail ? `<p>${rich(tail)}</p>` : ''}</aside>`;
+  }
   const mmss = s => s == null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
   function build({ template, book, lang = 'en', chapters, figures, videos, qrBase, layout }) {
     const used = new Set();
+    const untitled = [];   // 장 제목이 원고에 없어 번호만 넣은 장
     const outCh = chapters.map((c, ci) => {
       const chNo = c.no ?? ci + 1;
-      const head = c.blocks.find(b => b.type === 'h1');
+      // 번호 붙은 절(2.1, 2.2 …)이 여럿인 원고: h1은 절 제목이고 장 제목은 원고에 없음 → 제목 단계를 하나씩 내리고 장 제목은 '2장'
+      const h1s = c.blocks.filter(b => b.type === 'h1'), sections = c.kind == null && c.chapLabel === undefined && c.title == null && h1s.length > 1 && /^\s*\d+\.\d+(?!\d)/.test(h1s[0].text || '');
+      const head = sections ? undefined : h1s[0];
+      const hTag = t => (sections ? { h1: 'h2', h2: 'h3' }[t] || t : t === 'h1' ? 'h2' : t);
       // 장 번호 표식(SECTION n)과 겹치는 제목 앞 'Section 1.' 'Section II:'는 화면에서만 뺌(원고는 그대로)
-      const title = head ? head.text.replace(/^\s*Section\s+(?:\d+|[IVX]+)\s*[.:]\s*/i, '') : `Section ${chNo}`;
+      const title = head ? head.text.replace(/^\s*Section\s+(?:\d+|[IVX]+)\s*[.:]\s*/i, '') : sections ? (lang === 'en' ? `Chapter ${chNo}` : `${chNo}장`) : `Section ${chNo}`;
+      if (sections) untitled.push(title);
       const figs = figures.filter(f => { const p = figParts(f.no); return p && p.ch === chNo; });
       const vids = videos.filter(v => (v.section || '').replace(/\D/g, '') === String(chNo));
       const placedF = new Set(), placedV = new Set();
       const out = [];
       const push = (tag, html, fig) => out.push({ tag, html, fig: fig || null });
-      let list = null;
+      let list = null, refs = null;
+      const flushRefs = () => { if (refs) { push('ol', `<ol class="refs">${refs.map(t => `<li>${esc(t)}</li>`).join('')}</ol>`); refs = null; } };
       const flushList = () => { if (list) { push('ul', `<ul class="blist${list.every(t => NUM_ITEM.test(t || '')) ? ' numbered' + (list.length <= 6 ? ' keep' : '') : ''}">${list.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`); list = null; } };
       const figHtml = f => {
         const p = figParts(f.no), label = (lang === 'en' ? 'Figure ' : '그림 ') + p.n;
@@ -79,14 +102,18 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
       const vidHtml = v => `<aside class="box video" role="note" id="vid-${esc(v.code)}"><img src="${esc(qrBase + v.code + '.png')}" alt="QR code for ${esc(v.label)}"/><div><div class="vt">${esc(v.label)}. ${esc(v.title)}</div><div>${esc(v.description || '')}</div><div class="vs">${v.duration_sec ? 'Running time ' + mmss(v.duration_sec) + ' · ' : ''}Scan the QR code to watch.</div></div></aside>`;
       for (const b of c.blocks) {
         if (b === head) continue;
+        if (b.type === 'ref' && !/^\s*(?:\[\d+\]|\d+[.)])/.test(b.text || '')) { flushList(); (refs ||= []).push(b.text || ''); continue; }   // 번호 없는 참고문헌 → 번호 목록
+        flushRefs();
         if (b.type === 'figure') continue;            // 원고 속 그림은 그림 대장의 이미지로 대신함
         if (b.type === 'list') { (list ||= []).push(b.text); continue; }
         flushList();
-        if (/^h[2-4]$/.test(b.type)) { push(b.type, `<${b.type} id="${esc(c.id)}-b${b.seq}">${esc(b.text)}</${b.type}>`); continue; }
+        if (/^h[1-4]$/.test(b.type)) { const h = hTag(b.type); push(h, `<${h} id="${esc(c.id)}-b${b.seq}">${headText(b)}</${h}>`); continue; }
+        if (b.type === 'box' && (b.text || '').trim()) { push('aside', boxHtml(b, `${c.id}-b${b.seq}`)); continue; }
+        if (b.type === 'activity' && (b.text || '').trim()) { push('div', `<div class="activity" id="${esc(c.id)}-b${b.seq}"><p>${rich(b.text)}</p></div>`); continue; }
         if (b.type === 'ref') { push('p', `<p class="note">${esc(b.text)}</p>`); continue; }
         if (b.type === 'table') { push('div', `<div class="tbl-wrap">${tblCap(b, lang)}${tableHtml(b.meta || {})}</div>`); continue; }
         const t = b.text || ''; if (!t.trim()) continue;
-        push('p', `<p id="${esc(c.id)}-b${b.seq}">${esc(t)}</p>`);
+        push('p', `<p id="${esc(c.id)}-b${b.seq}">${rich(t)}</p>`);
         // 이 문단이 처음 인용한 그림·영상을 바로 뒤에
         for (const m of t.matchAll(citeRe(lang))) {
           const f = figs.find(x => figParts(x.no).n === m[1]); if (!f || placedF.has(f.no)) continue;
@@ -97,13 +124,13 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
           placedV.add(v.code); push('aside', vidHtml(v));
         }
       }
-      flushList();
+      flushList(); flushRefs();
       // 인용 안 된 그림은 장 끝에(편집자 확인용)
       for (const f of figs) if (!placedF.has(f.no)) { const h = figHtml(f); if (h) { out.push(h); placedF.add(f.no); } }
       for (const v of vids) if (!placedV.has(v.code)) push('aside', vidHtml(v));
       (out.filter(o => o.fig)).forEach(o => used.add(o.fig));
       const by = c.author ? `<span class="by">${esc(c.author)}</span>` : '';
-      const header = `<header class="chap-open" id="${esc(c.id)}"><div class="chap-no">${lang === 'en' ? 'SECTION' : '절'} ${chNo}</div><h1>${esc(title)}${by}</h1></header>`;
+      const header = `<header class="chap-open" id="${esc(c.id)}">${sections ? '' : `<div class="chap-no">${lang === 'en' ? 'SECTION' : '절'} ${chNo}</div>`}<h1>${esc(title)}${by}</h1></header>`;
       return { id: c.id, num: chNo, title, label: c.label || '', header, blocks: out, cite: {}, lost_chars: 0, citePrefix: `S${chNo}-F` };
     });
     const unevenNos = chapters.flatMap(c => c.blocks || []).filter(b => b.type === 'table' && uneven(b.meta || {})).map(b => (b.meta && b.meta.no) || '번호 없음');
@@ -113,7 +140,7 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
       sizes: template.sizes, page_css: template.page_css,
       css: template.css + (chapters.some(c => (c.blocks || []).some(b => b.type === 'table')) ? TABLE_CSS : '') + (outCh.some(c => c.blocks.some(b => b.html.startsWith('<ul class="blist numbered'))) ? NUM_LIST_CSS : '') + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
       cite: lang === 'en' ? { pattern: '(?:Figure|Fig\\.?)\\s*(\\d+(?:-\\d+)?)' } : null,
-      chapters: outCh, figure_files: files, uneven_tables: unevenNos, built_from: 'site:structured_blocks', built_at: new Date().toISOString()
+      chapters: outCh, figure_files: files, uneven_tables: unevenNos, untitled_chapters: untitled, built_from: 'site:structured_blocks', built_at: new Date().toISOString()
     };
   }
   const api = { build, figParts, version: '1.2' };

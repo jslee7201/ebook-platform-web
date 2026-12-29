@@ -335,3 +335,10 @@ test('epubCss: 차례·표제지 제목에 장 제목 장식(밑줄 막대) 빼�
   assert.ok(out.includes('html .book section.fm-title h1.fm-t::after{content:none;display:none}'));
   assert.match(out, /\.img-missing,\s*\.book \.img-remote\{[^}]*border:1px dashed/);
 });
+
+test('목록에 쓸 수 없는 role(doc-bibliography)은 빼고 나머지는 그대로', async () => {
+  const { input } = epubFixture();
+  const chapters = input.chapters.map(c => c.id === 'S5' ? { ...c, blocks: [{ html: '<ol class="refs" role="doc-bibliography"><li id="r1" lang="en">Writer A. Title.</li></ol>' }] } : c);
+  const c5 = get(await build({ chapters }), 'OEBPS/text/c5.xhtml');
+  assert.ok(c5.includes('<ol class="refs"><li id="r1" lang="en">Writer A. Title.</li></ol>'));
+});
