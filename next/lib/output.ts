@@ -232,6 +232,13 @@ export function layoutKey(s: { tpl: string; size: string; theme: string; pins: o
   return stable(k);
 }
 
+/** 저장 창에 뜨는 파일 이름(확장자 제외): 책 제목 + 종류. 파일 이름에 못 쓰는 글자는 _ */
+const FILE_KIND: Record<string, string> = { print: '_인쇄용', ebook: '_전자책', cover: '_표지' };
+export function outputFileName(title: unknown, mode: string): string {
+  const base = String(title ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().replace(/\.+$/, '') || 'book';
+  return base + (FILE_KIND[mode] ?? '');
+}
+
 /** 인쇄용 쪽수 요약. body = 총 쪽 - 앞부분 - 보충 빈 쪽, ok = 미리보기 본문 쪽수와 같은지 */
 export function printSummary(r: { total: number; front: number; pad: number; bodyPreview: number; unit?: number }) {
   const body = r.total - r.front - r.pad, unit = r.unit && r.unit > 1 ? r.unit : 1;

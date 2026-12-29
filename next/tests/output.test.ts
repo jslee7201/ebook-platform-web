@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decorate, ESSAY_CSS, essayPkg, themePkg, HEALTH_CSS, HEALTH_FONT_LINK, buildOutputHtml, layoutKey, matchKeyChapters, keyBandCss, printSummary, OUTPUT_POST_CSS } from '../lib/output.ts';
+import { decorate, ESSAY_CSS, essayPkg, themePkg, HEALTH_CSS, HEALTH_FONT_LINK, buildOutputHtml, layoutKey, matchKeyChapters, keyBandCss, printSummary, outputFileName, OUTPUT_POST_CSS } from '../lib/output.ts';
 
 const sample = '<!doctype html><html data-theme="medical"><head><style>a{}</style></head><body></body></html>';
 test('non-essay unchanged', () => { for (const t of ['medical', 'classic', 'modern']) assert.equal(decorate(sample, { theme: t }), sample); });
@@ -180,4 +180,13 @@ test('decorate·themePkg: keys를 모든 테마에 덧붙이고, 없으면 그�
   assert.ok(decorate(html, { theme: 'health', keys: 'K{}' }).indexOf('K{}') > decorate(html, { theme: 'health', keys: 'K{}' }).indexOf('html[data-theme=health]'));
   assert.equal(themePkg({ css: 'a{}' }, 'medical', undefined, 'K{}').css, 'a{}K{}');
   assert.deepEqual(themePkg({ css: 'a{}' }, 'medical'), { css: 'a{}' });
+});
+test('outputFileName: title + kind, unsafe characters replaced', () => {
+  assert.equal(outputFileName('예시 책', 'print'), '예시 책_인쇄용');
+  assert.equal(outputFileName('예시 책', 'ebook'), '예시 책_전자책');
+  assert.equal(outputFileName('예시 책', 'cover'), '예시 책_표지');
+  assert.equal(outputFileName('예시 책', 'epub'), '예시 책');
+  assert.equal(outputFileName('가/나: 다?', 'epub'), '가_나_ 다_');
+  assert.equal(outputFileName('  ', 'print'), 'book_인쇄용');
+  assert.equal(outputFileName(null, 'epub'), 'book');
 });
