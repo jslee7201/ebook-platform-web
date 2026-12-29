@@ -41,3 +41,16 @@ test('원본과 대조해 정한 단계는 자동 지정이 바꾸지 않음', (
   const b = (seq: number, type: string, rule: string | null): PdfBlock => ({ seq, page: 2, type, text: '제목 ' + seq, infer_rule: rule, infer_confidence: rule ? '높음' : null, confirmed_at: null, meta: rule ? { orig: 'heading' } : null });
   assert.deepEqual(classifyPdf([b(1, 'h4', 'PDF: 원본 대조 · 세부 제목'), b(2, 'heading', null)]).map(p => [p.seq, p.type]), [[2, 'h2']]);
 });
+
+test('그림은 설명 줄 자리가 아니라 처음 말하는 문단 뒤로', () => {
+  const order = (blocks: { type: string; text: string }[]) => {
+    const p = PkgBuild.build({ template: tpl, book: { title: 'T' }, lang: 'ko', chapters: toChapters([{ filename: '가상 ch.01.pdf', blocks: [{ type: 'h1', text: '1장 가상' }, ...blocks].map((b, i) => ({ seq: i, ...b })) }]),
+      figures: ['1.1', '1.2', '1.10'].map(no => ({ no, caption: '', source_files: [no + '.jpg'] })), videos: [], qrBase: '' } as never);
+    return p.chapters[0].blocks.map((b: { fig: string | null; html: string }) => b.fig || b.html.replace(/<[^>]+>/g, '')).join('|');
+  };
+  const para = (text: string) => ({ type: 'para', text }), cap = (no: string) => ({ type: 'caption', text: `그림 ${no} 설명` });
+  assert.equal(order([para('가(그림 1.10).'), para('나(그림 1.1).'), para('다(그림 1.1).'), para('라.'), cap('1.1')]), '가(그림 1.10).|나(그림 1.1).|1.1|다(그림 1.1).|라.');   // 뒤에서 앞으로, 1.10과 구별
+  assert.equal(order([cap('1.1'), para('가.'), para('나(그림 1.1).')]), '가.|나(그림 1.1).|1.1');                       // 앞에서 뒤로
+  assert.equal(order([para('가(그림 1.1, 그림 1.2).'), para('나.'), cap('1.1'), cap('1.2')]), '가(그림 1.1, 그림 1.2).|1.1|1.2|나.');
+  assert.equal(order([para('가.'), cap('1.1'), para('나.')]), '가.|1.1|나.');                                       // 본문에 없으면 그대로
+});

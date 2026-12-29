@@ -109,7 +109,7 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
       if (sections) untitled.push(title);
       const figs = split ? [] : figures.filter(f => { const p = figParts(f.no); return p && p.ch === chNo; });   // 장을 나눈 장은 설명 줄 자리만
       const vids = videos.filter(v => (v.section || '').replace(/\D/g, '') === String(chNo));
-      const placedF = new Set(), placedV = new Set();
+      const placedF = new Set(), placedV = new Set(), byCite = [], moved = new Set();   // byCite: 그림 설명 블록 자리에 놓은 그림
       const out = [];
       const push = (tag, html, fig) => out.push({ tag, html, fig: fig || null });
       let list = null, refs = null;
@@ -148,7 +148,7 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
               const imgs = files.map(fn => `<img data-file="${esc(fn)}" src="" alt="${esc(label + ' ' + text)}"/>`).join('');
               const body = files.length > 1 ? `<div class="figgrid">${imgs}</div>` : imgs;
               out.push({ tag: 'figure', html: `<figure id="fig-${esc(f.no)}" class="wide">${body}<figcaption><b>${esc(label)}</b> ${esc(text)}</figcaption></figure>`, fig: f.no });
-              placedNos.add(cap.no);
+              placedNos.add(cap.no); if (b.type === 'caption') byCite.push(f.no);
             } else push('p', `<p class="figcap-missing" id="${esc(fid)}">${esc(b.text)}</p>`);
             continue;
           }
@@ -179,6 +179,15 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
         }
       }
       flushList(); flushRefs();
+      // 그림 설명 블록의 자리는 원본 PDF의 쪽 배치일 뿐 → 그림을 처음 말하는 문단 바로 뒤로 옮김(본문에 없으면 그대로)
+      for (const no of byCite) {
+        const re = new RegExp(`(?:그림|Fig(?:ure|\\.)?s?)\\s*${no.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\d-]|\\.\\d)`);
+        const from = out.findIndex(o => o.fig === no), cite = out.findIndex(o => o.tag === 'p' && re.test(o.html.replace(/<[^>]+>/g, '')));
+        if (cite < 0) continue;
+        const [fg] = out.splice(from, 1); let at = cite - (from < cite ? 1 : 0) + 1;
+        while (out[at] && out[at].fig && byCite.includes(out[at].fig) && moved.has(out[at].fig)) at++;   // 같은 문단이 여러 그림을 말하면 차례대로
+        out.splice(at, 0, fg); moved.add(no);
+      }
       // 인용 안 된 그림은 장 끝에(편집자 확인용)
       for (const f of figs) if (!placedF.has(f.no)) { const h = figHtml(f); if (h) { out.push(h); placedF.add(f.no); } }
       for (const v of vids) if (!placedV.has(v.code)) push('aside', vidHtml(v));
