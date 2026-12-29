@@ -60,3 +60,7 @@ test('패키지 언어: 책 정보, 없으면 제목의 한글로', () => {
   assert.equal(packageLang({ language: null, title: '가나' }), 'ko');
   assert.equal(packageLang({ title: 'Book' }), 'en');
 });
+test('위첨자 글자로 적힌 번호도 <sup>으로', () => {
+  const h = html({ type: 'table', meta: { head: ['가', '나'], rows: [['가상 부위²⁰', '넓이 3 cm²']] } });
+  assert.ok(h.includes('가상 부위<sup>20</sup></td>') && h.includes('3 cm<sup>2</sup>'), h);
+});

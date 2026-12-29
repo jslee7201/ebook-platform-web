@@ -342,3 +342,8 @@ test('목록에 쓸 수 없는 role(doc-bibliography)은 빼고 나머지는 그
   const c5 = get(await build({ chapters }), 'OEBPS/text/c5.xhtml');
   assert.ok(c5.includes('<ol class="refs"><li id="r1" lang="en">Writer A. Title.</li></ol>'));
 });
+
+test('좁은 화면에서 표가 화면 밖으로 넘치지 않게 하는 규칙', async () => {
+  const css = get(await build({}), 'OEBPS/css/book.css');
+  assert.match(css, /@media \(max-width:600px\)\{[^@]*overflow-wrap:anywhere[^@]*\.nw\{white-space:normal\}\}/);
+});

@@ -142,6 +142,8 @@ export function epubCss(css: string): string {
     '.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}' +
     '.key-mark{margin:0 0 .6em;font-weight:700;font-size:.9em;color:var(--accent,#333)}' +
     'img{max-width:100%;height:auto}' +
+    // 휴대전화처럼 좁은 화면: 쪽을 넘기는 읽기 앱은 옆으로 밀 수 없어, 넘치는 표의 끝 칸이 잘림 → 글자를 줄이고 낱말 안에서도 줄을 바꿔 화면 안에 넣음
+    '@media (max-width:600px){.book table{font-size:.7em;line-height:1.45}.book th,.book td{padding:.4em .35em;overflow-wrap:anywhere}.book td .nw{white-space:normal}}' +
     // 차례·표제지 제목은 장 제목이 아님: 테마의 장 제목 장식(h1::after 막대)·크기 빼기
     'html .book nav#toc h1{font-size:1.5em;margin:0 0 1em;color:inherit}' +
     'html .book nav#toc h1::after{content:none;display:none}' +
