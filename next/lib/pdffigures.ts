@@ -10,25 +10,28 @@ export type Pairing = {
 };
 
 const CAPTION_RE = /^\s*\[그림\s+(.+?)\]\s*(.*)$/;
+// 의학서처럼 괄호 없는 설명 줄('그림 1.1 …', 'Fig. 1.1 …'). 본문 문장과 헷갈리지 않게 변환기가 '그림 설명'으로 정한 블록에만 씀
+const CAPTION_PLAIN = /^\s*(?:그림|Fig(?:ure|\.)?)\s*(\d+(?:[.-]\d+)*)\.?(?:\s+(.*))?$/i;
 const TOL = 0.02; // 이미지 아래 가장자리와 설명 위 가장자리 비교 여유
 
 export function normNo(s: string): string {
   return s.trim().replace(/[–—]/g, '-').replace(/\s+/g, ' ');
 }
 
-export function parseCaption(text: string): { no: string; caption: string } | null {
-  const m = CAPTION_RE.exec((text ?? '').split(/\r?\n/)[0]);
+export function parseCaption(text: string, type = ''): { no: string; caption: string } | null {
+  const line = (text ?? '').split(/\r?\n/)[0];
+  const m = CAPTION_RE.exec(line) || (type === 'caption' ? CAPTION_PLAIN.exec(line) : null);
   if (!m) return null;
   const no = normNo(m[1]);
   if (!no) return null;
-  return { no, caption: m[2].trim() };
+  return { no, caption: (m[2] ?? '').trim() };
 }
 
 export function captionsOf(blocks: CaptionBlock[]): (Caption & { box: Box | null; order: number })[] {
   const out: (Caption & { box: Box | null; order: number })[] = [];
   for (const b of blocks) {
     if (b.type === 'skip') continue;
-    const c = parseCaption(b.text);
+    const c = parseCaption(b.text, b.type);
     if (!c) continue;
     out.push({ ...c, page: b.page, seq: b.seq, box: b.bbox, order: b.order });
   }
