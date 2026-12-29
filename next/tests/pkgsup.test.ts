@@ -39,7 +39,7 @@ test('참고문헌 목록은 손대지 않고, 쓰지 않는 책의 스타일도
 test('표 칸: 이름표로 시작하는 칸은 이름표마다 줄을 바꿈', () => {
   const h = html({ type: 'table', meta: { head: ['가', '나'], rows: [['O: 위쪽 뼈 I: 아래 피부', '길이: 42 ± 2.5 mm15 남: 37 mm13 여: 38 mm13'], ['설명 A: 본문', '비율 1: 2']] } });
   assert.ok(h.includes('<td>O: 위쪽 뼈<br/>I: 아래 피부</td>'), h);
-  assert.ok(h.includes('길이: 42 ± 2.5 mm<sup>15</sup><br/>남: 37 mm<sup>13</sup><br/>여:'), h);
+  assert.ok(h.replace(/<\/?span[^>]*>/g, '').includes('길이: 42 ± 2.5 mm<sup>15</sup><br/>남: 37 mm<sup>13</sup><br/>여:'), h);
   assert.ok(h.includes('<td>설명 A: 본문</td><td>비율 1: 2</td>'), h);
 });
 test('표 칸: 이미 줄이 나뉜 칸은 그대로', () => {

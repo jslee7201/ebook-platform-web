@@ -34,3 +34,8 @@ test('합친 칸이 한 줄에 여럿이면 묶음 제목이 아님', () => {
   const h = html({ grid: [[c('갑'), c('을'), c('병')], [c('가', 2), { hid: true, t: '' }, c('나')], [c('1'), c('2'), c('3')]], head: [], rows: [] });
   assert.ok(h.includes('<tbody><tr><td colspan="2">가</td><td>나</td></tr>'), h);
 });
+test('이름표가 붙은 짧은 수치는 한 줄로 묶음(칸이 눌려 꺾이지 않게)', () => {
+  const h = html({ head: ['갑', '을'], rows: [['설명 글', '길이: 12.3 ± 4.5 mm 남: 6 ± 1 mm2'], ['O: 가상 부위', '길이: 12 mm이고 이 줄은 설명이 길게 이어져 한 줄에 넣을 수 없음']] });
+  assert.ok(h.includes('<td><span class="nw">길이: 12.3 ± 4.5 mm</span><br/><span class="nw">남: 6 ± 1 mm<sup>2</sup></span></td>'), h);
+  assert.ok(h.includes('<td>O: 가상 부위</td><td>길이: 12 mm이고'), h);   // 숫자 없는 줄·긴 줄은 그대로
+});

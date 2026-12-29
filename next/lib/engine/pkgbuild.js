@@ -43,7 +43,7 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
   const CAPTION_PLAIN = /^\s*(?:그림|Fig(?:ure|\.)?)\s*(\d+(?:[.-]\d+)*)\.?(?:\s+(.*))?$/i;   // '그림 1.1 …': 그림 설명(caption) 블록에만
   const parseCaption = (text, type) => { const line = String(text ?? '').split(/\r?\n/)[0], m = CAPTION_RE.exec(line) || (type === 'caption' ? CAPTION_PLAIN.exec(line) : null); if (!m) return null; const no = normNo(m[1]); return no ? { no, caption: (m[2] ?? '').trim() } : null; };
   // 표 제목 줄(표 위). 원고에 'Table'로 적힌 표는 한국어 책에서도 Table로
-  const TABLE_CSS = '\n.book .tbl-cap{break-after:avoid;break-inside:avoid}';
+  const TABLE_CSS = '\n.book .tbl-cap{break-after:avoid;break-inside:avoid}.book td .nw{white-space:nowrap}';
   // 표 제목·머리줄이 쪽 맨 아래에 홀로 남지 않게 첫 줄과 붙임. 스타일시트의 break-after는 Paged.js가 걷어 가 표 안에서 듣지 않으므로 태그에 직접 씀
   const KEEP = ' style="break-after:avoid"';
   const keepHead = h => h.replace('<div class="tbl-cap">', `<div class="tbl-cap"${KEEP}>`).replace(/<thead>.*?<\/thead>/s, t => t.replace('<thead>', `<thead${KEEP}>`).replace(/<tr>/g, `<tr${KEEP}>`));
@@ -76,7 +76,9 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
   const sup = h => h.replace(/((?:[가-힣)”’%>]|&quot;)\.)(\d{1,3}(?:[-–,]\d{1,3})*)(?=\s|<|$)/g, '$1<sup>$2</sup>').replace(/((?<![A-Za-z])[mckμµ]m|\/m)(\d{1,2})(?!\d)/g, '$1<sup>$2</sup>');
   // 'O: … I: …', '길이: … 남: … 여: …'처럼 이름표로 시작하는 칸은 이름표마다 줄을 바꿈(PDF에서 줄이 이어 붙은 칸)
   const labelLines = t => { const s = String(t ?? ''); return /\n/.test(s) || !/^\s*[가-힣A-Z]{1,6}:\s/.test(s) ? s : s.replace(/\s+(?=[가-힣A-Z]{1,6}:\s)/g, '\n'); };
-  const cell = (tag, t, cs = 1, rs = 1) => `<${tag}${cs > 1 ? ` colspan="${cs}"` : ''}${rs > 1 ? ` rowspan="${rs}"` : ''}>${sup(esc(labelLines(t))).replace(/\n/g, '<br/>')}</${tag}>`;
+  // '길이: 65.6 ± 3.8 mm'처럼 이름표가 붙은 짧은 수치는 꺾지 않음: 브라우저가 그만큼 칸을 넓혀 줌
+  const noWrap = h => { const t = h.replace(/<[^>]+>/g, ''); return t.length <= 24 && /^\s*[가-힣A-Z]{1,6}:\s.*\d/.test(t) ? `<span class="nw">${h}</span>` : h; };
+  const cell = (tag, t, cs = 1, rs = 1) => `<${tag}${cs > 1 ? ` colspan="${cs}"` : ''}${rs > 1 ? ` rowspan="${rs}"` : ''}>${sup(esc(labelLines(t))).split('\n').map(noWrap).join('<br/>')}</${tag}>`;
   const tr = cells => `<tr>${cells.join('')}</tr>`;
   function tableHtml(m) {
     const g = Array.isArray(m.grid) && m.grid.length ? m.grid : null, head = m.head || [], rows = m.rows || [];

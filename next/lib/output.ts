@@ -6,6 +6,7 @@
 
 import { frontMatterHtml, type BookInfo, type Heading } from './frontmatter.ts';
 import { accentOf, DEFAULT_ACCENT } from './cover.ts';
+import { hasTableHead, REPEAT_HEAD_SCRIPT } from './tablehead.ts';
 
 const E = 'html[data-theme=essay]';
 
@@ -109,6 +110,10 @@ export function keyBandCss(hits: { id: string; band: string }[]): string {
 
 /** 테마가 essay·health면 </style> 앞에 그 테마 CSS(health는 head 안 <style> 앞에 글꼴 link도)를 넣고, keys(색띠 CSS)가 있으면 모든 테마에서 그 뒤에 덧붙임. 둘 다 없으면 입력 그대로 */
 export function decorate(html: string, o: { theme: string; accent?: string; keys?: string }): string {
+  const out = decorateTheme(html, o);
+  return hasTableHead(out) ? out.replace('</head>', () => REPEAT_HEAD_SCRIPT + '</head>') : out;
+}
+function decorateTheme(html: string, o: { theme: string; accent?: string; keys?: string }): string {
   const themed = o.theme === 'essay' || o.theme === 'health';
   if (!themed && !o.keys) return html;
   const i = html.indexOf('</style>');
@@ -123,6 +128,11 @@ export function decorate(html: string, o: { theme: string; accent?: string; keys
 
 /** optimize(엔진 안에서 buildHtml을 부름)용: essay·health면 css(와 health는 font_link)를 덧붙인 사본, 아니면 같은 pkg 그대로 */
 export function themePkg<T extends { css: string; font_link?: string }>(pkg: T, theme: string, accent?: string, keys?: string): T {
+  const out = themeOnly(pkg, theme, accent, keys);
+  const chapters = (pkg as { chapters?: { blocks?: { html?: string }[] }[] }).chapters || [];
+  return chapters.some(c => (c.blocks || []).some(b => hasTableHead(b.html || ''))) ? { ...out, font_link: (out.font_link || '') + REPEAT_HEAD_SCRIPT } : out;
+}
+function themeOnly<T extends { css: string; font_link?: string }>(pkg: T, theme: string, accent?: string, keys?: string): T {
   const k = keys || '';
   if (theme === 'essay') return { ...pkg, css: pkg.css + essayCss(accent) + k };
   if (theme === 'health') return { ...pkg, css: pkg.css + HEALTH_CSS + k, font_link: (pkg.font_link || '') + HEALTH_FONT_LINK };
