@@ -73,7 +73,9 @@ html[lang=en] .book p.dialog{font-family:"Noto Sans","Noto Sans KR",sans-serif}
   // 표 칸: 합친 칸 위치(meta.grid)가 있으면 그대로, 없으면 줄 그대로(한 칸짜리 줄·묶음 제목 줄만 표 너비로)
   // 인용 번호와 제곱을 위 글자로(esc한 글에 씀). '…이다.13' '…).8,9'처럼 한글·닫는 괄호·따옴표·% 뒤 마침표에 붙은 번호와, 'mm2' 'mm15'처럼 단위에 붙은 숫자만
   const SUP_CSS = '\n.book sup{font-size:.68em;line-height:0;vertical-align:baseline;position:relative;top:-.42em}';
-  const sup = h => h.replace(/((?:[가-힣)”’%>]|&quot;)\.)(\d{1,3}(?:[-–,]\d{1,3})*)(?=\s|<|$)/g, '$1<sup>$2</sup>').replace(/((?<![A-Za-z])[mckμµ]m|\/m)(\d{1,2})(?!\d)/g, '$1<sup>$2</sup>');
+  // 원고에 위첨자 글자(²⁰)로 적힌 번호도 같은 모양으로(글꼴마다 ²와 ⁰의 크기가 다름)
+  const SUP_CH = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+  const sup = h => h.replace(/[⁰¹²³⁴-⁹]+/g, m => `<sup>${[...m].map(c => SUP_CH.indexOf(c)).join('')}</sup>`).replace(/((?:[가-힣)”’%>]|&quot;)\.)(\d{1,3}(?:[-–,]\d{1,3})*)(?=\s|<|$)/g, '$1<sup>$2</sup>').replace(/((?<![A-Za-z])[mckμµ]m|\/m)(\d{1,2})(?!\d)/g, '$1<sup>$2</sup>');
   // 'O: … I: …', '길이: … 남: … 여: …'처럼 이름표로 시작하는 칸은 이름표마다 줄을 바꿈(PDF에서 줄이 이어 붙은 칸)
   const labelLines = t => { const s = String(t ?? ''); return /\n/.test(s) || !/^\s*[가-힣A-Z]{1,6}:\s/.test(s) ? s : s.replace(/\s+(?=[가-힣A-Z]{1,6}:\s)/g, '\n'); };
   // '길이: 65.6 ± 3.8 mm'처럼 이름표가 붙은 짧은 수치는 꺾지 않음: 브라우저가 그만큼 칸을 넓혀 줌
