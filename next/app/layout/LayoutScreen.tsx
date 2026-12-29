@@ -10,7 +10,7 @@ import { PkgBuild as PB0 } from '@/lib/engine/pkgbuild';
 import { BOOK_KINDS, defaultsFor, POD_DEFAULTS, type OutputKind } from '@/lib/profiles';
 import { inkOf, type Ink } from '@/lib/ink';
 import { applyInk, figureRisks, type FigureRisk, type InkResult } from '@/lib/inkdom';
-import { decorate, themePkg, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS, matchKeyChapters, keyBandCss, type KeyChapter } from '@/lib/output';
+import { decorate, themePkg, buildOutputHtml, layoutKey, printSummary, OUTPUT_POST_CSS, matchKeyChapters, keyBandCss, spreadCss, badPagesCss, packageLang, type KeyChapter } from '@/lib/output';
 import { collectHeadings, countFrontPages, type BookInfo, type Heading } from '@/lib/frontmatter';
 import { padPages, spineMm, coverGeometry } from '@/lib/pod';
 import { buildCoverHtml, ebookCoverHtml, type CoverInfo } from '@/lib/cover';
@@ -85,7 +85,7 @@ export function LayoutScreen() {
   const [spread, setSpread] = useState(true);
   const [buildMs, setBuildMs] = useState<BuildMs[] | null>(null);
   const [buildPick, setBuildPick] = useState<Record<string, boolean>>({});
-  const [plang, setPlang] = useState('en');
+  const [plangPick, setPlangPick] = useState<{ book: string | null; v: string } | null>(null);   // 고르지 않았으면 책 정보의 언어
   const [pbmsg, setPbmsg] = useState('');
   const frRef = useRef<HTMLIFrameElement>(null);
   const curRef = useRef<string | null>(null);   // 불러오는 사이 책을 바꾸면 이전 결과는 버림
@@ -168,6 +168,7 @@ export function LayoutScreen() {
   const keyCss = keyBandCss(matchKeyChapters(pkg?.chapters || [], keys).hits);
   const keyPlain = pkg ? matchKeyChapters(pkg.chapters || [], keys) : null;
   const curBook = books.find(b => b.id === cur);
+  const plang = plangPick && plangPick.book === cur ? plangPick.v : packageLang(curBook);
   const bookAccent: string = curBook?.cover?.accent || '';
   const want: string[] = pkg?.figure_files || [];
   const have = want.filter(f => images[f]);
@@ -205,10 +206,9 @@ export function LayoutScreen() {
     if (!s) { s = d.createElement('style'); s.id = '__spread'; d.head.appendChild(s); }
     const W = 2 * (parseFloat(getComputedStyle(d.querySelector('.pagedjs_page')!).width) || 710) + 40;
     const z = on ? Math.min(1, (fr.clientWidth - 30) / W) : 1;
-    const bad = (ts || []).map(x => `.pagedjs_page[data-page-number="${x.page}"]`).join(',');
-    s.textContent = on
-      ? `html,body{background:#5b6270!important}body{zoom:${z.toFixed(3)}}.pagedjs_pages{display:grid!important;grid-template-columns:repeat(2,max-content);justify-content:center;row-gap:12mm;padding:10mm 0}.pagedjs_page{margin:0!important;background:#fff;position:relative;box-shadow:0 2px 8px rgba(0,0,0,.35)!important}.pagedjs_first_page{grid-column:2}.pagedjs_right_page::after{content:'';position:absolute;right:0;bottom:0;width:3mm;height:22mm;background:#ff8a65}.pagedjs_page::before{content:attr(data-page-number);position:absolute;top:-6mm;left:0;right:0;text-align:center;color:#e3e6ec;font:9pt sans-serif}${bad ? bad + '{outline:3px solid #e53935;outline-offset:-3px}' : ''}`
-      : (bad ? bad + '{outline:3px solid #e53935;outline-offset:-3px}' : '');
+    const bad = (ts || []).map(x => x.page);
+    s.textContent = on ? spreadCss(1, bad, 0) : badPagesCss(bad);
+    if (on && z < 1) s.textContent = spreadCss(z, bad, (d.querySelector('.pagedjs_pages') as HTMLElement).offsetHeight);
   }, []);
   useEffect(() => { applySpread(turns, spread); }, [turns, spread, applySpread]);
 
@@ -594,7 +594,7 @@ export function LayoutScreen() {
               </div>
               <div className="row">
                 <label className="note" htmlFor="plang">언어</label>
-                <select id="plang" value={plang} onChange={e => setPlang(e.target.value)}><option value="en">영어</option><option value="ko">한국어</option></select>
+                <select id="plang" value={plang} onChange={e => setPlangPick({ book: cur, v: e.target.value })}><option value="en">영어</option><option value="ko">한국어</option></select>
                 <button className="btn" type="button" disabled={!buildMs?.length} onClick={buildPackage}>패키지 만들기</button>
               </div>
               <div className="note">{pbmsg}</div>

@@ -130,6 +130,21 @@ export function themePkg<T extends { css: string; font_link?: string }>(pkg: T, 
 }
 export const essayPkg = themePkg;
 
+/** 펼침면 미리보기 모양. z = 줄이는 비율, pages = 빨간 테두리를 두를 쪽, height = 줄이기 전 전체 높이(px).
+ *  body{zoom}은 쪽을 나눈 뒤 줄 높이를 다시 반올림해 쪽 끝 문단이 넘쳐 안 보였음 → 배치를 바꾸지 않는 transform으로 줄임 */
+export function spreadCss(z: number, pages: number[], height: number): string {
+  const shrink = z < 1 ? `html{overflow-x:hidden}body{display:flow-root}.pagedjs_pages{width:calc(100% / ${z.toFixed(3)});box-sizing:border-box;transform:scale(${z.toFixed(3)});transform-origin:0 0;margin-bottom:-${Math.round(height * (1 - z))}px}` : '';
+  return `html,body{background:#5b6270!important}.pagedjs_pages{display:grid!important;grid-template-columns:repeat(2,max-content);justify-content:center;row-gap:12mm;padding:10mm 0}${shrink}` +
+    `.pagedjs_page{margin:0!important;background:#fff;position:relative;box-shadow:0 2px 8px rgba(0,0,0,.35)!important}.pagedjs_first_page{grid-column:2}` +
+    `.pagedjs_right_page::after{content:'';position:absolute;right:0;bottom:0;width:3mm;height:22mm;background:#ff8a65}` +
+    `.pagedjs_page::before{content:attr(data-page-number);position:absolute;top:-6mm;left:0;right:0;text-align:center;color:#e3e6ec;font:9pt sans-serif}` + badPagesCss(pages);
+}
+export const badPagesCss = (pages: number[]) => pages.length ? pages.map(p => `.pagedjs_page[data-page-number="${p}"]`).join(',') + '{outline:3px solid #e53935;outline-offset:-3px}' : '';
+
+/** 패키지 언어의 처음 값: 책 정보의 언어, 비어 있으면 제목에 한글이 있는지로 */
+export const packageLang = (b: { language?: string | null; title?: string } | null | undefined): 'ko' | 'en' =>
+  b?.language === 'en' || b?.language === 'ko' ? b.language : /[가-힣]/.test(b?.title || '') ? 'ko' : 'en';
+
 // ---------- 출력 문서(인쇄용·PDF e-book) ----------
 // 본문 미리보기 HTML(엔진 결과 + decorate)에 e-book 표지·앞부분을 <main> 바로 뒤에 넣음. 본문 HTML은 그대로.
 // 앞부분은 이름 있는 쪽 front(머리·쪽 번호·메모 칸 없음). 엔진의 첫 쪽 section.cover는 반표제지 halftitle로 두고

@@ -31,7 +31,12 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
   const NUM_LIST_CSS = '\n.book ul.blist.numbered{list-style:none;padding-left:0}.book ul.blist.numbered li{padding-left:2em;text-indent:-2em}';
   const NUM_ITEM = /^\s*(?:\d{1,3}[.)]|\[\d{1,3}\])\s+\S/;   // 글에 번호가 이미 있는 항목(참고문헌 등)
   // 표 칸: 합친 칸 위치(meta.grid)가 있으면 그대로, 없으면 줄 그대로(한 칸짜리 줄·묶음 제목 줄만 표 너비로)
-  const cell = (tag, t, cs = 1, rs = 1) => `<${tag}${cs > 1 ? ` colspan="${cs}"` : ''}${rs > 1 ? ` rowspan="${rs}"` : ''}>${esc(t).replace(/\n/g, '<br/>')}</${tag}>`;
+  // 인용 번호와 제곱을 위 글자로(esc한 글에 씀). '…이다.13' '…).8,9'처럼 한글·닫는 괄호·따옴표·% 뒤 마침표에 붙은 번호와, 'mm2' 'mm15'처럼 단위에 붙은 숫자만
+  const SUP_CSS = '\n.book sup{font-size:.68em;line-height:0;vertical-align:baseline;position:relative;top:-.42em}';
+  const sup = h => h.replace(/((?:[가-힣)”’%>]|&quot;)\.)(\d{1,3}(?:[-–,]\d{1,3})*)(?=\s|<|$)/g, '$1<sup>$2</sup>').replace(/((?<![A-Za-z])[mckμµ]m|\/m)(\d{1,2})(?!\d)/g, '$1<sup>$2</sup>');
+  // 'O: … I: …', '길이: … 남: … 여: …'처럼 이름표로 시작하는 칸은 이름표마다 줄을 바꿈(PDF에서 줄이 이어 붙은 칸)
+  const labelLines = t => { const s = String(t ?? ''); return /\n/.test(s) || !/^\s*[가-힣A-Z]{1,6}:\s/.test(s) ? s : s.replace(/\s+(?=[가-힣A-Z]{1,6}:\s)/g, '\n'); };
+  const cell = (tag, t, cs = 1, rs = 1) => `<${tag}${cs > 1 ? ` colspan="${cs}"` : ''}${rs > 1 ? ` rowspan="${rs}"` : ''}>${sup(esc(labelLines(t))).replace(/\n/g, '<br/>')}</${tag}>`;
   const tr = cells => `<tr>${cells.join('')}</tr>`;
   function tableHtml(m) {
     const g = Array.isArray(m.grid) && m.grid.length ? m.grid : null, head = m.head || [], rows = m.rows || [];
@@ -51,7 +56,7 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
   const rich = t => {
     const s = String(t ?? '').replace(/<b(?=[^>a-z])(?!>)/gi, '\u0001'), tags = s.match(/<\/?b>/g) || [];   // 'a<b 와' 같은 부등호는 건드리지 않음
     const ok = tags.length % 2 === 0 && tags.every((x, i) => x === (i % 2 ? '</b>' : '<b>'));
-    return esc(ok ? s : s.replace(/<\/?b>/g, '')).replace(/&lt;(\/?)b&gt;/g, '<$1b>').replace(/\u0001/g, '&lt;b');
+    return sup(esc(ok ? s : s.replace(/<\/?b>/g, '')).replace(/&lt;(\/?)b&gt;/g, '<$1b>')).replace(/\u0001/g, '&lt;b');
   };
   // 제목: 끝의 영문 병기(meta.en)는 작게
   const headText = b => { const t = b.text || '', en = (b.meta && b.meta.en) || ''; return en && t.length > en.length && t.endsWith(en) ? `${esc(t.slice(0, -en.length).trim())} <span class="en" lang="en">${esc(en)}</span>` : esc(t); };
@@ -85,7 +90,7 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
       const push = (tag, html, fig) => out.push({ tag, html, fig: fig || null });
       let list = null, refs = null;
       const flushRefs = () => { if (refs) { push('ol', `<ol class="refs">${refs.map(t => `<li>${esc(t)}</li>`).join('')}</ol>`); refs = null; } };
-      const flushList = () => { if (list) { push('ul', `<ul class="blist${list.every(t => NUM_ITEM.test(t || '')) ? ' numbered' + (list.length <= 6 ? ' keep' : '') : ''}">${list.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`); list = null; } };
+      const flushList = () => { if (list) { push('ul', `<ul class="blist${list.every(t => NUM_ITEM.test(t || '')) ? ' numbered' + (list.length <= 6 ? ' keep' : '') : ''}">${list.map(t => `<li>${NUM_ITEM.test(t || '') ? esc(t) : sup(esc(t))}</li>`).join('')}</ul>`); list = null; } };
       const figHtml = f => {
         const p = figParts(f.no), label = (lang === 'en' ? 'Figure ' : '그림 ') + p.n;
         if (f.box_text) {   // 문서형 그림 → 상자
@@ -138,7 +143,7 @@ html[lang=en] .book p{text-align:justify;hyphens:auto;word-break:normal;overflow
     return {
       format: 'ebook-layout-package/1', book_title: book.title, imprint: template.imprint, lang, layout: layout || template.layout,
       sizes: template.sizes, page_css: template.page_css,
-      css: template.css + (chapters.some(c => (c.blocks || []).some(b => b.type === 'table')) ? TABLE_CSS : '') + (outCh.some(c => c.blocks.some(b => b.html.startsWith('<ul class="blist numbered'))) ? NUM_LIST_CSS : '') + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
+      css: template.css + (chapters.some(c => (c.blocks || []).some(b => b.type === 'table')) ? TABLE_CSS : '') + (outCh.some(c => c.blocks.some(b => b.html.startsWith('<ul class="blist numbered'))) ? NUM_LIST_CSS : '') + (outCh.some(c => c.blocks.some(b => b.html.includes('<sup>'))) ? SUP_CSS : '') + (lang === 'en' ? EN_CSS : EN_CSS.replace(/html\[lang=en\][^}]*}/g, '')), font_link: template.font_link + (lang === 'en' ? EN_FONTS : ''),
       cite: lang === 'en' ? { pattern: '(?:Figure|Fig\\.?)\\s*(\\d+(?:-\\d+)?)' } : null,
       chapters: outCh, figure_files: files, uneven_tables: unevenNos, untitled_chapters: untitled, built_from: 'site:structured_blocks', built_at: new Date().toISOString()
     };
