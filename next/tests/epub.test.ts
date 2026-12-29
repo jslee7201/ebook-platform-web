@@ -17,7 +17,7 @@ test('opf 메타', async () => {
   const fs = await build();
   const opf = get(fs, 'OEBPS/package.opf');
   assert.ok(opf.includes('<dc:title>가짜 책</dc:title>'));
-  assert.ok(opf.includes('<dc:creator>홍길동 지음</dc:creator>'));
+  assert.ok(opf.includes('<dc:creator id="p1">홍길동</dc:creator>'));
   assert.ok(opf.includes('<dc:publisher>가짜출판</dc:publisher>'));
   assert.ok(opf.includes('<dc:language>ko</dc:language>'));
   assert.ok(opf.includes('<meta property="dcterms:modified">2026-12-21T09:30:00Z</meta>'));

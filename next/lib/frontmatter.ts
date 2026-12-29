@@ -1,6 +1,7 @@
 // 앞부분(속표지·판권면·목차) HTML (순수 함수, 테스트 대상 — collectHeadings만 DOM을 읽음)
 // 목차 쪽 번호는 본문 미리보기(앞부분 없이 그린 것)의 쪽 번호. 출력 문서는 반표제지에서 쪽 번호를 1로 다시 세므로 같은 번호가 됨.
 
+import { authorLines } from './people.ts';
 export type Heading = { level: 1 | 2; text: string; page: number; id: string | null; part?: true };
 export type BookInfo = { title: string; subtitle?: string; author_line?: string; imprint?: string; isbn?: string; colophon?: Record<string, string>; lang: 'ko' | 'en' };
 
@@ -67,7 +68,7 @@ function colophonHtml(b: BookInfo): string {
   const val = (k: string) => (k === 'imprint_name' && !has(c[k]) ? b.imprint : c[k]);   // 펴낸곳이 비면 임프린트 이름
   const rows = COLO.filter(f => has(val(f.key))).map(f => `<dt>${en ? f.en : f.ko}</dt><dd>${esc(val(f.key))}</dd>`);
   if (has(b.isbn)) rows.push(`<dt>ISBN</dt><dd>${esc(b.isbn)}</dd>`);
-  const head = `<p class="fm-c-title">${esc(b.title)}</p>` + (has(b.author_line) ? `<p class="fm-c-author">${esc(b.author_line)}</p>` : '');
+  const head = `<p class="fm-c-title">${esc(b.title)}</p>` + (has(b.author_line) ? `<p class="fm-c-author">${authorLines(b.author_line as string).map(esc).join('<br/>')}</p>` : '');
   return `<section class="fm fm-colophon">${head}${rows.length ? `<dl>${rows.join('')}</dl>` : ''}${has(c.copyright_note) ? `<p class="fm-c-note">${esc(c.copyright_note)}</p>` : ''}</section>`;
 }
 
@@ -75,7 +76,7 @@ function colophonHtml(b: BookInfo): string {
 export function frontMatterHtml(b: BookInfo, hs: Heading[]): string {
   const title = `<section class="fm fm-title"><h1 class="fm-t">${esc(b.title)}</h1>` +
     (has(b.subtitle) ? `<p class="fm-sub">${esc(b.subtitle)}</p>` : '') +
-    (has(b.author_line) ? `<p class="fm-author">${esc(b.author_line)}</p>` : '') +
+    (has(b.author_line) ? `<p class="fm-author">${authorLines(b.author_line as string).map(esc).join('<br/>')}</p>` : '') +
     (has(b.imprint) ? `<p class="fm-imprint">${esc(b.imprint)}</p>` : '') + '</section>';
   return title + colophonHtml(b) + `<section class="fm fm-toc">${tocHtml(hs, b.lang)}</section>`;
 }

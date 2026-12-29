@@ -2,6 +2,7 @@
 // Paged.js 0.4.3: 재단 여백은 @page size에 포함(bleed 속성 없음), 판은 한 장짜리 컨테이너 안에 mm 절대 위치로 배치.
 // 컨테이너 높이는 쪽 높이보다 2px 작게 — 반올림으로 쪽이 넘쳐 두 쪽이 되는 것을 막음(모자란 2px는 아래 재단 여백 안이라 잘려 나감).
 
+import { authorLines } from './people.ts';
 import type { CoverGeometry } from './pod.ts';
 import type { BookInfo } from './frontmatter.ts';
 
@@ -30,7 +31,7 @@ function paras(s: string): string {
 function frontText(c: CoverInfo, k: string): string {
   return `<div class="${k}-head"><div class="${k}-t">${esc(c.title)}</div>` +
     (has(c.subtitle) ? `<div class="${k}-sub">${esc(c.subtitle)}</div>` : '') +
-    (has(c.author_line) ? `<div class="${k}-author">${esc(c.author_line)}</div>` : '') + '</div>' +
+    (has(c.author_line) ? `<div class="${k}-author">${authorLines(c.author_line as string).map(esc).join('<br/>')}</div>` : '') + '</div>' +
     (has(c.imprint) ? `<div class="${k}-imprint">${esc(c.imprint)}</div>` : '');
 }
 
