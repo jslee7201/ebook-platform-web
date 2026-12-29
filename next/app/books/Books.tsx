@@ -202,7 +202,7 @@ export function Books() {
                 </select>
                 <label htmlFor="b-lang">언어</label>
                 <select id="b-lang" value={form.language} onChange={set('language')}><option value="ko">한국어</option><option value="en">영어</option></select>
-                <label htmlFor="b-author">저자 표기</label><input id="b-author" value={form.author_line} onChange={set('author_line')} placeholder="표지·속표지에 쓰는 저자 표기" />
+                <label htmlFor="b-author">저자 표기</label><input id="b-author" value={form.author_line} onChange={set('author_line')} placeholder="예: 홍길동 지음 / 김철수 · 이영희 옮김" />
                 <label htmlFor="b-isbn">ISBN (선택)</label>
                 <input id="b-isbn" value={form.isbn} onChange={set('isbn')} placeholder="978-0-306-40615-7" aria-describedby="b-isbn-s" />
                 <p id="b-isbn-s" className="note" style={{ margin: 0 }}>

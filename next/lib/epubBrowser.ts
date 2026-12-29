@@ -1,4 +1,5 @@
 // EPUB 만들기의 브라우저 전용 부분: HTML→XHTML 정규화, XML 검사, canvas 표지, 내려받기
+import { authorLines } from './people.ts';
 import { accentOf, type CoverInfo } from './cover.ts';
 
 const XHTML_NS = /^(<[^\s>/]+)\s+xmlns="http:\/\/www\.w3\.org\/1999\/xhtml"/;
@@ -84,7 +85,7 @@ export async function drawCover(c: CoverInfo): Promise<{ bytes: Uint8Array; imag
     };
     add(c.title, 110, true, 0);
     add(c.subtitle, 56, false, 50);
-    add(c.author_line, 52, false, 80);
+    authorLines(c.author_line ?? '').forEach((l, i) => add(l, 52, false, i ? 10 : 80));
     const height = parts.reduce((s, p) => s + p.gapBefore + p.lines.length * p.size * 1.25, 0);
     return { parts, height };
   };

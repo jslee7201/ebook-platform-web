@@ -1,4 +1,5 @@
 // EPUB 3 전자책(서점용, 리플로우) 안의 파일들을 만드는 순수 함수. 압축·자체 점검·브라우저 부분은 다른 파일
+import { authorLines, people } from './people.ts';
 import type { BookInfo } from './frontmatter.ts';
 
 export type EpubChapter = { id: string; kind?: 'part' | 'front' | null; title: string; label?: string; header: string; blocks: { html: string }[] };
@@ -304,7 +305,7 @@ export async function buildEpub(input: EpubInput, images: Map<string, Uint8Array
   }
   const fm = [`<h1 class="fm-t">${esc(book.title)}</h1>`];
   if (has(book.subtitle)) fm.push(`<p class="fm-sub">${esc(book.subtitle)}</p>`);
-  if (has(book.author_line)) fm.push(`<p class="fm-author">${esc(book.author_line)}</p>`);
+  if (has(book.author_line)) fm.push(`<p class="fm-author">${authorLines(book.author_line as string).map(esc).join('<br/>')}</p>`);
   if (has(book.imprint)) fm.push(`<p class="fm-imprint">${esc(book.imprint)}</p>`);
   if (has(book.isbn)) fm.push(`<p class="fm-isbn">ISBN ${esc(book.isbn)}</p>`);
   contentFiles.push({ path: 'front.xhtml', id: 'front', spine: true, data: xhtmlDoc(lang, theme, book.title, 'css/book.css', `<section epub:type="titlepage" class="fm fm-title">\n${fm.join('\n')}\n</section>`) });
@@ -360,7 +361,11 @@ export async function buildEpub(input: EpubInput, images: Map<string, Uint8Array
   const meta = [
     `<dc:identifier id="bookid">${esc(identifier)}</dc:identifier>`,
     `<dc:title>${esc(book.title)}</dc:title>`,
-    has(book.author_line) ? `<dc:creator>${esc(book.author_line)}</dc:creator>` : '',
+    ...people(book.author_line ?? '').flatMap((p, i) => {   // 역자·편자는 저자로 잡히지 않게 contributor로
+      if (!p.role) return [`<dc:creator>${esc(p.name)}</dc:creator>`];
+      const tag = p.role === 'aut' ? 'dc:creator' : 'dc:contributor';
+      return [`<${tag} id="p${i + 1}">${esc(p.name)}</${tag}>`, `<meta refines="#p${i + 1}" property="role" scheme="marc:relators">${p.role}</meta>`];
+    }),
     has(book.imprint) ? `<dc:publisher>${esc(book.imprint)}</dc:publisher>` : '',
     `<dc:language>${lang}</dc:language>`,
     `<meta property="dcterms:modified">${esc(input.modified)}</meta>`,
