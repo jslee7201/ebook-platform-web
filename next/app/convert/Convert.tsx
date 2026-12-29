@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { sb } from '@/lib/supabase';
 import { getPdfjs } from '@/lib/cdn';
 import { pageHref } from '@/lib/stages';
-import { PdfConvert } from '@/lib/engine/pdfconvert';
+import { PdfConvert, tableMeta } from '@/lib/engine/pdfconvert';
 import { NoteSplit } from '@/lib/engine/notesplit';
 import { blockRow, badTypes } from '@/lib/blockrows';
 import { convertStatus } from '@/lib/convertstatus';
@@ -17,7 +17,9 @@ type MsItem = { id: string; filename: string; kind: string; pages: number | null
 type MsRow = MsItem & { storage_path: string; reviewed_pages: number[] | null };
 type Note = { status: string; [k: string]: unknown };
 
-const TN: Record<string, string> = { heading: '제목', para: '본문', caption: '캡션', label: '그림 속 글자', list: '목록', drop: '버림', dialog: '대화' };
+const TN: Record<string, string> = { heading: '제목', para: '본문', caption: '캡션', label: '그림 속 글자', list: '목록', table: '표', drop: '버림', dialog: '대화' };
+// 표 블록은 글을 고치면 조판에 쓰는 칸 내용(meta)도 같이 고침
+const withTable = (b: Block): Block => (b.type === 'table' ? { ...b, meta: tableMeta(b.text) } : b);
 const renumber = (bs: Block[]) => bs.map((b, i) => ({ ...b, seq: i }));
 
 export function Convert() {
@@ -98,7 +100,7 @@ export function Convert() {
   useEffect(() => { if (sel !== null) blkRefs.current[sel]?.scrollIntoView({ block: 'nearest' }); }, [sel]);
 
   const edit = useCallback((next: Block[]) => { setBlocks(next); setDirty(true); setMsg('저장하지 않은 수정이 있습니다.'); }, []);
-  const patch = (seq: number, p: Partial<Block>) => edit(blocks.map(b => (b.seq === seq ? { ...b, ...p, edited: true } : b)));
+  const patch = (seq: number, p: Partial<Block>) => edit(blocks.map(b => (b.seq === seq ? withTable({ ...b, ...p, edited: true }) : b)));
 
   function changeMs(id: string) {
     if (dirty && !confirm('저장하지 않은 수정이 있습니다. 다른 원고로 바꿀까요?')) return;
@@ -203,7 +205,7 @@ export function Convert() {
           {flagged > 0 && <span className="pill warn">확인 표시 {flagged}</span>}
           {numPages > 0 && <span className={'pill' + (reviewed.size === numPages ? ' ok' : '')}>확인한 쪽 {reviewed.size} / {numPages}</span>}
         </div>
-        <p className="note" style={{ margin: 0 }}>2단 읽기 순서, 줄 단위로 끊긴 문단 잇기, 캡션·그림 속 글자 분리를 자동으로 한 뒤, 사람이 쪽마다 확인합니다. 그림 속 글자(회색 점선)는 본문에서 빠집니다. 노란 표시는 사람이 봐야 할 곳(줄끝 붙임, 쪽 넘김 잇기 등)입니다.</p>
+        <p className="note" style={{ margin: 0 }}>2단 읽기 순서, 줄 단위로 끊긴 문단 잇기, 캡션·그림 속 글자 분리를 자동으로 한 뒤, 사람이 쪽마다 확인합니다. 그림 속 글자(회색 점선)는 본문에서 빠집니다. 표는 첫 줄이 표 제목, 둘째 줄이 머리줄이고 칸은 | 로 나눕니다. 노란 표시는 사람이 봐야 할 곳(줄끝 붙임, 쪽 넘김 잇기 등)입니다.</p>
       </section>
 
       <div className="row">
@@ -235,7 +237,7 @@ export function Convert() {
                 <button className="btn ghost" type="button" title="글자 커서 위치에서 나누기" onClick={() => split(b.seq)}>나누기</button>
               </div>
               {!!b.flags?.length && <div className={css.flag}>⚑ {b.flags.join(' · ')}</div>}
-              <textarea ref={el => { taRefs.current[b.seq] = el; }} aria-label={`블록 ${i + 1} 내용`} value={b.text} onChange={e => patch(b.seq, { text: e.target.value })} />
+              <textarea ref={el => { taRefs.current[b.seq] = el; }} aria-label={`블록 ${i + 1} 내용`} rows={b.type === 'table' ? 10 : undefined} value={b.text} onChange={e => patch(b.seq, { text: e.target.value })} />
             </div>
           )) : <p className="note">{numPages ? '이 쪽에는 블록이 없습니다.' : ''}</p>}
           {numPages > 0 && (
