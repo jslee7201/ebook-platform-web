@@ -6,7 +6,7 @@ const tpl = { imprint: '', layout: {}, sizes: {}, page_css: '', css: '', font_li
 const T = (meta: unknown, text = '') => ({ seq: 2, type: 'table', text, meta });
 const rows = { head: ['구분', '값'], rows: [['가', '1']] };
 const pkg = (block: unknown, lang = 'ko') => PkgBuild.build({ template: tpl, book: { title: 'T' }, lang, chapters: [{ id: 'S1', no: 1, label: 'x', blocks: [{ seq: 1, type: 'h1', text: '장' }, block].filter(Boolean) }], figures: [], videos: [], qrBase: '' } as never);
-const html = (block: unknown, lang?: string) => pkg(block, lang).chapters[0].blocks.map((b: { html: string }) => b.html).join('');
+const html = (block: unknown, lang?: string) => pkg(block, lang).chapters[0].blocks.map((b: { html: string }) => b.html).join('').replaceAll(' style="break-after:avoid"', '');   // 붙임 표시는 tablekeep.test.ts에서 확인
 
 test('표 번호와 제목이 표 위에 들어감', () => {
   const h = html(T({ no: '2.1', caption: '가상 표 <A>', ...rows }));

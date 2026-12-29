@@ -8,7 +8,7 @@ const c = (r: number, col: number, t: string, cs = 1, rs = 1) => ({ r, c: col, t
 const cells = [c(1, 0, '갈래'), c(1, 1, '종류'), c(1, 2, '설명'), c(2, 0, '묶음', 1, 2), c(2, 1, '가'), c(2, 2, '첫 줄\n둘째 줄'), c(3, 1, '나'), c(3, 2, '설명 나'), c(4, 0, '홀로', 2), c(4, 2, '설명 다'), c(5, 0, '†각주 줄', 3)];
 const tpl = { imprint: '', layout: {}, sizes: {}, page_css: '', css: '', font_link: '' };
 const build = (blocks: unknown[]) => PkgBuild.build({ template: tpl, book: { title: 'T' }, lang: 'ko', chapters: [{ id: 'S1', no: 1, label: 'x', blocks: [{ seq: 1, type: 'h1', text: '장' }, ...blocks] }], figures: [], videos: [], qrBase: '' } as never);
-const html = (meta: unknown) => build([{ seq: 2, type: 'table', text: '', meta }]).chapters[0].blocks.map((b: { html: string }) => b.html).join('');
+const html = (meta: unknown) => build([{ seq: 2, type: 'table', text: '', meta }]).chapters[0].blocks.map((b: { html: string }) => b.html).join('').replaceAll(' style="break-after:avoid"', '');   // 붙임 표시는 tablekeep.test.ts에서 확인
 
 test('합친 칸의 위치대로 표를 되살림(시작 줄 번호가 0이 아니어도)', () => {
   const g = gridOf(cells)!;
@@ -36,7 +36,7 @@ test('조판: 두 줄에 걸친 머리줄은 모두 thead에', () => {
 
 test('조판: 위치 정보가 없어도 한 칸짜리 줄과 묶음 제목 줄은 표 너비로', () => {
   const h = html({ head: ['a', 'b', 'c'], rows: [['묶음 제목', '', ''], ['1', '2', ''], ['†각주']] });
-  assert.ok(h.includes('<tr><td colspan="3">묶음 제목</td></tr><tr><td>1</td><td>2</td><td></td></tr><tr><td colspan="3">†각주</td></tr>'), h);
+  assert.ok(h.includes('<tr><td colspan="3">묶음 제목</td></tr><tr><td>1</td><td>2</td><td></td></tr></tbody><tbody><tr><td colspan="3">†각주</td></tr>'), h);
   assert.ok(html({ head: ['a', 'b'], rows: [['값 없음', '']] }).includes('<td>값 없음</td><td></td>'));   // 두 칸 표의 빈 값은 그대로
 });
 
