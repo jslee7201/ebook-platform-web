@@ -17,10 +17,13 @@
     const tc = await page.getTextContent();
     const W = vp.width, H = vp.height;
     const items = tc.items.filter(it => it.str && it.str.trim()).map(it => {
-      const [a, b, c, d, e, f] = it.transform;
+      const c = it.transform[2], d = it.transform[3], e = it.transform[4], f = it.transform[5];
       const size = Math.hypot(c, d) || it.height || 10;
       return { s: it.str, x: e, y: H - f, w: it.width, size, W, H, font: it.fontName || '' };
     });
+    const at = (x, y) => items.find(i => Math.abs(i.y - y) < 2 && i.x >= x - 0.5 && i.x - x < 0.6 * i.size);
+    // 빈칸 글자 바로 뒤의 글자에 표시(폭이 좁아도 띄어쓰기). 2단 책에서만 씀
+    for (const it of tc.items) if (it.str && !it.str.trim()) { const n = at(it.transform[4] + it.width, H - it.transform[5]); if (n) n.sp = true; }
     return { items, W, H };
   }
 
@@ -63,7 +66,7 @@
     let t = '', end = null, y = null;
     for (const it of its) {
       const sup = it.size < 7.5 && /^[\d,\-–\s]+$/.test(it.s), nl = y !== null && !sup && Math.abs(it.y - y) > 2;
-      if (t && !sup && !t.endsWith(' ') && (nl || it.x - end > 0.22 * it.size)) t += ' ';
+      if (t && !sup && !t.endsWith(' ') && (nl || it.sp || it.x - end > 0.22 * it.size)) t += ' ';
       t += sup ? it.s.trim() : it.s; end = it.x + it.w; if (!sup) y = it.y;
     }
     return tidy(t.replace(/\s+/g, ' ').trim());
@@ -166,7 +169,7 @@
     for (const l of lines) {
       l.items.sort((p, q) => p.x - q.x);
       let t = '', prevEnd = null;
-      for (const it of l.items) { if (!it.sup && prevEnd !== null && it.x - prevEnd > 0.22 * it.size && !t.endsWith(' ')) t += ' '; t += it.sup ? it.s.trim() : it.s; prevEnd = it.x + it.w; }
+      for (const it of l.items) { if (!it.sup && prevEnd !== null && (it.x - prevEnd > 0.22 * it.size || multi && it.sp) && !t.endsWith(' ')) t += ' '; t += it.sup ? it.s.trim() : it.s; prevEnd = it.x + it.w; }
       l.text = t.replace(/\s+/g, ' ').trim();
       if (multi) { l.text = tidy(l.text); const main = l.items.filter(i => !i.sup); const its = main.length ? main : l.items, len = a => a.reduce((k, i) => k + i.s.trim().length, 0);
         // 한글은 크고 괄호 속 영문은 작은 제목: 본문 크기 이상 글자가 15%를 넘으면 그 크기를 줄의 크기로 본다
@@ -198,7 +201,27 @@
     return { x: +(x0 / W).toFixed(4), y: +(y0 / H).toFixed(4), w: +((x1 - x0) / W).toFixed(4), h: +((y1 - y0) / H).toFixed(4) };
   }
   // 줄 잇기: 영어 하이픈은 붙이고, 한글이 단 끝까지 찬 줄(양끝 맞춤 중간 끊김)은 띄어쓰기 없이 잇고 확인 표시
-  function joinText(a, b, fullLine) {
+  // 2단 책의 한글: 줄 끝은 낱말 가운데서도 끊기므로, 책의 줄 안에 나온 낱말을 세어 두고 붙일지 띄울지 정한다
+  const JOSA = /^(은|는|이|가|을|를|의|에|에서|에게|으로|로|와|과|도|만|부터|까지|이며|이고|이다|인|적인|적으로|하는|하며|하고|하여|한다|된다|되는|되어|되며|된|할|한|했다|이나|으로써|으로부터)$/;
+  function vocabOf(lines) {
+    const word = new Map(), start = new Map(), add = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+    for (const l of lines) for (const w of l.text.split(/\s+/).slice(1, -1)) if (/^[가-힣]+$/.test(w)) { add(word, w); for (let k = 1; k <= w.length; k++) add(start, w.slice(0, k)); }
+    return { word: w => word.get(w) || 0, start: w => start.get(w) || 0 };
+  }
+  function joinKo(a, b, voc) {
+    const A = a.match(/[가-힣]+$/)[0], B = b.match(/^[가-힣]+/)[0];
+    if (B === '다' && /^다[.,]/.test(b)) return { t: a + b, flag: null };   // '…된' + '다.'
+    const one = voc.word(A + B) * 2 + voc.start(A + B), two = Math.min(voc.word(A), voc.start(B));
+    if (one || two) return { t: a + (one >= two && one ? '' : ' ') + b, flag: null };
+    const glue = JOSA.test(B) ? !/[을를의는은]$/.test(A) || A.length < 2
+      : A.length < 2 || !voc.word(A) && !(B.length > 1 && voc.start(B)) && !/[을를의는은에와과고며서면게로인이가어지도한된할될해던나]$/.test(A);
+    return { t: a + (glue ? '' : ' ') + b, flag: '줄끝 붙임(띄어쓰기 확인)' };
+  }
+  function joinText(a, b, fullLine, voc) {
+    if (voc) {
+      if (/[가-힣]$/.test(a) && /^[가-힣]/.test(b) && fullLine) return joinKo(a, b, voc);
+      if (/[가-힣]$/.test(a) && /^\([A-Za-z]/.test(b) || /[A-Za-z)]$/.test(a) && /^(은|는|가|을|를|의|에|에서|으로|로|와|과)(?![가-힣])/.test(b)) return { t: a + b, flag: null };
+    }
     if (/https?:\/\/\S*$/.test(a) && /^[a-z\d]/.test(b)) return { t: a + b, flag: null };   // 줄 끝에서 끊긴 인터넷 주소
     if (/[A-Za-z]\s?-$/.test(a) && /^[a-z]/.test(b)) return { t: a.replace(/\s?-$/, '') + b, flag: 'hyphen-joined' };
     if (fullLine && /[가-힣]$/.test(a) && /^[가-힣]/.test(b)) {
@@ -223,6 +246,7 @@
     const edgeKey = l => l.text.replace(/\d+/g, '#');
     const edgeCount = {};
     pages.forEach(p => { p.lines = toLines(p.items, p.W, multi, bodySize); p.lines.forEach(l => { l.edge = l.y < p.H * 0.09 || l.y > p.H * 0.92; if (l.edge) edgeCount[edgeKey(l)] = (edgeCount[edgeKey(l)] || 0) + 1; }); });
+    const voc = multi ? vocabOf(pages.flatMap(p => p.lines)) : null;
     const blocks = []; let seq = 0, twoColPages = 0;
     for (const p of pages) {
       let lines = p.lines.filter(l => !(l.edge && (/^[\d\s]{1,9}$/.test(l.text) || (edgeCount[edgeKey(l)] || 0) >= 2 && pages.length > 1)));
@@ -283,7 +307,7 @@
         // 앞 줄이 단 폭보다 많이 짧고 문장이 끝났으면 문단 끝
         const prevShortEnd = cur && cur.type !== 'caption' && !(multi && (cur.type === 'list' || cur.size < bodySize * 0.86)) && prev && (multi && e ? prev.x1 < e.r - 1.5 * prev.size : (prev.x1 - prev.x0) < colW * 0.8) && sentEnd(cur.text);
         if (fnCont || (cont && !prevShortEnd && !fnStart)) {
-          const last = cur.ls[cur.ls.length - 1]; const j = joinText(cur.text, l.text, last.x1 >= colRight[last.col] - 0.8 * last.size); cur.text = j.t; if (j.flag && !cur.flags.includes(j.flag)) cur.flags.push(j.flag);
+          const last = cur.ls[cur.ls.length - 1]; const j = joinText(cur.text, l.text, last.x1 >= colRight[last.col] - 0.8 * last.size, voc); cur.text = j.t; if (j.flag && !cur.flags.includes(j.flag)) cur.flags.push(j.flag);
           cur.ls.push(l); cur.lastY = l.y; if (multi) cur.x0 = cur.type === 'list' ? cur.x0 : Math.min(cur.x0, l.x0);
         } else {
           flush();
@@ -302,7 +326,7 @@
       const a = blocks[k];
       if (!a || a.page !== b.page || !(a.type === 'para' || a.type === 'list') || sentEnd(a.text) || Math.abs(a.size - b.size) > 0.6) continue;
       if (!(a.col === 1 && b.col === 2) && !(a.col === b.col && k < i - 1)) continue;
-      const j = joinText(a.text, b.text); a.text = j.t; if (j.flag && !a.flags.includes(j.flag)) a.flags.push(j.flag);
+      const j = joinText(a.text, b.text, !!voc, voc); a.text = j.t; if (j.flag && !a.flags.includes(j.flag)) a.flags.push(j.flag);
       a.flags.push('옆 단과 이어짐', ...b.flags.filter(f => !a.flags.includes(f))); blocks.splice(i, 1);
     }
     // 쪽을 넘어가는 문단 잇기: 앞 쪽 마지막 본문이 문장 끝이 아니고 다음 쪽 첫 본문이 이어지면 합침
@@ -315,7 +339,7 @@
         let k = i - 1; while (k >= 0 && /^(caption|label|table)$/.test(blocks[k].type)) k--;
         const a = blocks[k];
         if (a && a.type === 'list' && a.page < b.page) {
-          if (!sentEnd(a.text) && Math.abs(a.size - b.size) < 0.6) { const j = joinText(a.text, b.text); a.text = j.t; a.flags.push('다음 쪽과 이어짐'); blocks.splice(i, 1); }
+          if (!sentEnd(a.text) && Math.abs(a.size - b.size) < 0.6) { const j = joinText(a.text, b.text, !!voc, voc); a.text = j.t; a.flags.push('다음 쪽과 이어짐'); blocks.splice(i, 1); }
           continue;
         }
       }
@@ -325,7 +349,7 @@
       // 2단 책: 그림·표만 있는 쪽은 건너서 잇는다(사이에 제목이 있으면 잇지 않음)
       const nextPage = a.page === b.page - 1 || (multi && !blocks.slice(prevIdx + 1, i).some(x => /^(heading|list)$/.test(x.type)));
       if (nextPage && !sentEnd(a.text) && !/^⎋/.test(b.text) && blocks.filter(x => x.page === b.page && body(x))[0] === b) {
-        a.text = joinText(a.text, b.text).t; a.flags.push('다음 쪽과 이어짐'); blocks.splice(i, 1);
+        a.text = joinText(a.text, b.text, !!voc, voc).t; a.flags.push('다음 쪽과 이어짐'); blocks.splice(i, 1);
       }
     }
     blocks.forEach((b, i) => { b.seq = i; delete b.size; delete b.col; delete b.x0; delete b.lastY; delete b.fn; });

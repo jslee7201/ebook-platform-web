@@ -156,3 +156,14 @@ test('머리줄이 두 줄인 표도 글자를 잃지 않음', async () => {
   const t = bs.find(b => b.type === 'table');
   assert.deepEqual([t?.meta?.head, ...(t?.meta?.rows || [])], [['Part', 'Action', 'Size (mm)'], ['Alpha', 'Raises', '10'], ['Beta', 'Lowers or', '20']], dump(bs));
 });
+
+test('한글: PDF에 든 좁은 빈칸을 살리고, 줄 끝에서 나뉜 낱말은 책 속 낱말을 보고 잇는다', async () => {
+  const k = (i: number): It => full('가상의 문장이 단의 폭을 끝까지 채우며 이어지는 줄이고', L, 200 + i * 12);
+  const bs = await conv([
+    ['대표적인 보기를 들어 설명하는 가상의 글이며 여러', L, 100, CW, 10], ['낱말이 이어진다. 이러한', L, 112, 120, 10], [' ', 201, 112, 0, 10], ['보기는 줄 끝에서 대표적', 202.5, 112, 118.5, 10],
+    ['인 낱말이 나뉜다. 가상신경', L, 124, CW, 10], ['(made nerve)', L, 136, 60, 10], ['는 끝난다.', 141, 136, 50, 10],
+    ...Array.from({ length: 8 }, (_, i) => k(i)), full('끝난다.', L, 296, 50), ...fill(R, 100, 16, 'right'),
+  ]);
+  const t = bs.map(b => b.text).join('\n');
+  for (const w of ['글이며 여러 낱말이', '이러한 보기는', '끝에서 대표적인 낱말이', '가상신경(made nerve)는']) assert.ok(t.includes(w), w + '\n' + dump(bs));
+});
