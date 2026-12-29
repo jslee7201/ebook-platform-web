@@ -146,8 +146,11 @@ function applySpread() {
   const on = $('spread').checked, W = 2 * (parseFloat(getComputedStyle(d.querySelector('.pagedjs_page')).width) || 710) + 40;
   const z = on ? Math.min(1, ($('fr').clientWidth - 30) / W) : 1;
   const bad = lastTurns.map(x => `.pagedjs_page[data-page-number="${x.page}"]`).join(',');
-  s.textContent = on ? `html,body{background:#5b6270!important}body{zoom:${z.toFixed(3)}}.pagedjs_pages{display:grid!important;grid-template-columns:repeat(2,max-content);justify-content:center;row-gap:12mm;padding:10mm 0}.pagedjs_page{margin:0!important;background:#fff;position:relative;box-shadow:0 2px 8px rgba(0,0,0,.35)}.pagedjs_first_page{grid-column:2}.pagedjs_right_page::after{content:'';position:absolute;right:0;bottom:0;width:3mm;height:22mm;background:#ff8a65}.pagedjs_page::before{content:attr(data-page-number);position:absolute;top:-6mm;left:0;right:0;text-align:center;color:#e3e6ec;font:9pt sans-serif}${bad ? bad + '{outline:3px solid #e53935;outline-offset:-3px}' : ''}`
+  const css = k => on ? `html,body{background:#5b6270!important}${k}.pagedjs_pages{display:grid!important;grid-template-columns:repeat(2,max-content);justify-content:center;row-gap:12mm;padding:10mm 0}.pagedjs_page{margin:0!important;background:#fff;position:relative;box-shadow:0 2px 8px rgba(0,0,0,.35)}.pagedjs_first_page{grid-column:2}.pagedjs_right_page::after{content:'';position:absolute;right:0;bottom:0;width:3mm;height:22mm;background:#ff8a65}.pagedjs_page::before{content:attr(data-page-number);position:absolute;top:-6mm;left:0;right:0;text-align:center;color:#e3e6ec;font:9pt sans-serif}${bad ? bad + '{outline:3px solid #e53935;outline-offset:-3px}' : ''}`
     : (bad ? bad + '{outline:3px solid #e53935;outline-offset:-3px}' : '');
+  // body{zoom}은 줄 높이를 다시 반올림해 쪽 끝 문단이 안 보였음 → 배치를 바꾸지 않는 transform으로 줄임
+  s.textContent = css('');
+  if (on && z < 1) { const h = d.querySelector('.pagedjs_pages').offsetHeight; s.textContent = css(`html{overflow-x:hidden}body{display:flow-root}.pagedjs_pages{width:calc(100% / ${z.toFixed(3)});box-sizing:border-box;transform:scale(${z.toFixed(3)});transform-origin:0 0;margin-bottom:-${Math.round(h * (1 - z))}px}`); }
 }
 $('spread').onchange = applySpread;
 document.addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (!g) return; const p = $('fr').contentDocument?.querySelector(`.pagedjs_page[data-page-number="${g.dataset.goto}"]`); if (p) { $('fr').scrollIntoView({ behavior: 'smooth', block: 'start' }); p.scrollIntoView({ block: 'center' }); } });
